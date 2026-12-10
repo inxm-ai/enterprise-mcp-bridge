@@ -98,11 +98,11 @@ def resolve_field_placeholders(value: str, fields: Optional[Mapping[str, str]]) 
                 f"No value stored for connection field '{name}'. "
                 "Add it in your profile under Connections."
             )
-        # A header value must not carry line breaks or other controls.
-        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in stored):
+        # Header values carry printable ASCII only.
+        if not all(0x20 <= ord(char) <= 0x7E for char in stored):
             raise UserLoggedOutException(
-                f"Connection field '{name}' contains control characters. "
-                "Save it again in your profile under Connections."
+                f"Connection field '{name}' may only contain printable ASCII "
+                "characters. Save it again in your profile under Connections."
             )
         return stored
 

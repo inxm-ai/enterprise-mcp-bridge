@@ -695,7 +695,7 @@ MCP_REMOTE_HEADER_X_MAIL_LOGIN="{field:username}:{field:password}"
 ```
 
 A placeholder whose field the caller has not stored, or whose stored value
-contains control characters, fails closed like a missing key: the request is refused with a message naming the field, never a
+is not printable ASCII (0x20 to 0x7E), fails closed like a missing key: the request is refused with a message naming the field, never a
 value. Other auth providers send placeholders unchanged.
 
 ### Tool annotations

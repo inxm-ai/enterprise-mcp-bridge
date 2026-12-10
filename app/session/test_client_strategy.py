@@ -1008,6 +1008,19 @@ def test_resolve_field_placeholders_fills_and_fails_closed():
     assert "somefake" not in str(excinfo.value)
 
 
+def test_resolve_field_placeholders_refuses_non_ascii_values_by_name():
+    resolve = client_strategy.resolve_field_placeholders
+    for value in ["some fake päss", "somefake\x7fpass", "somefake\tpass"]:
+        with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+            resolve("{field:password}", {"password": value})
+        message = str(excinfo.value)
+        assert "'password'" in message and "printable ASCII" in message
+        assert "somefake" not in message
+    assert resolve("{field:password}", {"password": "some fake ~pass!"}) == (
+        "some fake ~pass!"
+    )
+
+
 def _user_api_key_remote(monkeypatch, retrieved):
     class FieldsRetriever:
         def retrieve_token(self, token):
