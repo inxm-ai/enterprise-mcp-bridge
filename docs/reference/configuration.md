@@ -696,7 +696,9 @@ MCP_REMOTE_HEADER_X_MAIL_LOGIN="{field:username}:{field:password}"
 
 A placeholder whose field the caller has not stored, or whose stored value
 is not printable ASCII (0x20 to 0x7E), fails closed like a missing key: the request is refused with a message naming the field, never a
-value. Other auth providers send placeholders unchanged.
+value. Other auth providers send placeholders unchanged. A header whose value
+holds a placeholder is never taken from the incoming request, whatever
+`MCP_REMOTE_SERVER_FORWARD_HEADERS` allows (names compared case-insensitively).
 
 ### Tool annotations
 

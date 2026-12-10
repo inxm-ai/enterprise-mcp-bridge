@@ -109,6 +109,16 @@ def resolve_field_placeholders(value: str, fields: Optional[Mapping[str, str]]) 
     return FIELD_PLACEHOLDER.sub(substitute, value)
 
 
+def field_header_names() -> set[str]:
+    """Lower-cased names of `MCP_REMOTE_HEADER_*` headers set from `{field:...}`."""
+    prefix = "MCP_REMOTE_HEADER_"
+    return {
+        key[len(prefix) :].replace("_", "-").lower()
+        for key, value in os.environ.items()
+        if key.startswith(prefix) and value and FIELD_PLACEHOLDER.search(value)
+    }
+
+
 def _describe_log_data(data: object) -> str:
     """Safe metadata about an MCP log payload — never its content.
 
@@ -585,6 +595,8 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
         )
         if not forward_headers:
             return
+        # Headers filled from connection fields are never taken from the caller.
+        field_headers = field_header_names()
 
         if any(h == "*" for h in forward_headers):
             ignored = {
@@ -602,7 +614,7 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
             for key, value in self.incoming_headers.items():
                 if not value:
                     continue
-                if key.lower() in ignored:
+                if key.lower() in ignored or key.lower() in field_headers:
                     continue
                 if not self._may_forward_header(key, value):
                     continue
@@ -611,6 +623,8 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
             return
 
         for header_name in forward_headers:
+            if header_name.lower() in field_headers:
+                continue
             # Case-insensitive header lookup
             for key, value in self.incoming_headers.items():
                 if key.lower() == header_name.lower() and value:

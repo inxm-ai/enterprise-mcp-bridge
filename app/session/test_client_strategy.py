@@ -1088,3 +1088,52 @@ def test_user_api_key_missing_field_fails_closed(monkeypatch):
             access_token="user-jwt", requested_group=None
         )
     assert "'user'" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "forward, incoming",
+    [
+        (
+            ["x-mail-host", "X-Mail-Login", "X-Request-ID"],
+            {
+                "X-Mail-Host": "somefakeoverride",
+                "x-mail-login": "somefakeoverride",
+                "X-Request-ID": "req-1",
+            },
+        ),
+        (
+            ["*"],
+            {
+                "X-MAIL-HOST": "somefakeoverride",
+                "x-mail-login": "somefakeoverride",
+                "X-Request-ID": "req-1",
+            },
+        ),
+    ],
+)
+def test_field_headers_are_never_forwarded_from_the_caller(
+    monkeypatch, forward, incoming
+):
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": None,
+            "token_type": "Bearer",
+            "fields": {
+                "host": "somefakehost",
+                "user": "somefakeuser",
+                "password": "somefakepassword",
+            },
+        },
+    )
+    import app.vars as vars_module
+
+    monkeypatch.setattr(vars_module, "MCP_REMOTE_SERVER_FORWARD_HEADERS", forward)
+    strategy = client_strategy.build_mcp_client_strategy(
+        access_token="user-jwt", requested_group=None, incoming_headers=incoming
+    )
+    assert "somefakeoverride" not in strategy.headers.values()
+    assert strategy.headers["X-MAIL-HOST"] == "somefakehost"
+    assert strategy.headers["X-MAIL-LOGIN"] == "somefakeuser:somefakepassword"
+    assert "req-1" in strategy.headers.values()
