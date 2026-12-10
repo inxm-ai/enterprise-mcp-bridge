@@ -71,6 +71,7 @@ from app.session_manager.session_context import (
     close_idle_sessions,
     ResponseTooLargeError,
     ToolPolicyDeniedError,
+    ToolArgumentsInvalidError,
     map_tools,
 )
 from app.elicitation import (
@@ -761,6 +762,12 @@ async def _run_tool(
         # Hidden tools must be indistinguishable from missing ones, and the
         # rejection happens before any downstream contact.
         raise HTTPException(status_code=404, detail="Tool not found")
+    except ToolArgumentsInvalidError as e:
+        # Refused before the tool ran; the same call cannot succeed on retry.
+        raise HTTPException(
+            status_code=HTTP_STATUS_TOOL_EXECUTION_ERROR,
+            detail={"error": "invalid_arguments", "detail": str(e)},
+        )
     except ResponseTooLargeError as e:
         # Deterministic for this call, so it belongs in the terminal 4xx
         # bucket; the oversized content itself is never relayed.

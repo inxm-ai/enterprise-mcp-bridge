@@ -4,6 +4,7 @@ import json
 import logging
 import asyncio
 from fastapi import HTTPException
+import jsonschema
 from typing import Optional, Dict, Awaitable, Callable, Any
 import os
 from contextlib import asynccontextmanager
@@ -221,6 +222,36 @@ def ensure_tool_allowed(tool_name: str) -> None:
     if not tool_allowed(tool_name):
         logger.warning(f"[ToolPolicy] Rejected disallowed tool call: {tool_name}")
         raise ToolPolicyDeniedError(tool_name)
+
+
+class ToolArgumentsInvalidError(Exception):
+    """A call's arguments break the input schema the bridge serves for a tool
+    whose schema is tightened by configuration (TOOL_INPUT_SCHEMAS)."""
+
+    def __init__(self, tool_name: str, reason: str):
+        self.tool_name = tool_name
+        self.reason = reason
+        super().__init__(f"Invalid arguments for {tool_name}: {reason}")
+
+
+def check_tool_arguments(tools, tool_name: str, args: Optional[Dict]) -> None:
+    """Refuse a call, before any downstream contact, whose arguments do not
+    match the input schema served for the tool, when configuration tightens
+    that schema. Tools without a fragment are passed on unchecked, as before:
+    the server checks its own schema."""
+    if not get_tool_input_schema_patch(tool_name):
+        return
+    served = next((t for t in map_tools(tools) if t["name"] == tool_name), None)
+    schema = (served or {}).get("inputSchema") or {}
+    try:
+        validator = jsonschema.validators.validator_for(schema)(schema)
+        error = jsonschema.exceptions.best_match(validator.iter_errors(args or {}))
+    except jsonschema.exceptions.SchemaError as exc:
+        logger.warning(f"[Tools] Input schema of {tool_name} is invalid: {exc}")
+        return
+    if error is not None:
+        where = "/".join(str(p) for p in error.absolute_path) or "arguments"
+        raise ToolArgumentsInvalidError(tool_name, f"{where}: {error.message}")
 
 
 class ResponseTooLargeError(Exception):
@@ -708,6 +739,7 @@ async def mcp_session_context(
                     ):
                         ensure_tool_allowed(tool_name)
                         tools = await resilient_list_tools(session)
+                        check_tool_arguments(tools, tool_name, args)
                         decorated_args = await decorate_args_with_oauth_token(
                             tools, tool_name, args, access_token_inner
                         )
@@ -753,6 +785,7 @@ async def mcp_session_context(
                         """
                         ensure_tool_allowed(tool_name)
                         tools = await resilient_list_tools(session)
+                        check_tool_arguments(tools, tool_name, args)
                         decorated_args = await decorate_args_with_oauth_token(
                             tools, tool_name, args, access_token_inner
                         )

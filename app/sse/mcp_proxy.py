@@ -43,6 +43,8 @@ from app.session import mcp_session
 from app.session_manager.session_context import (
     ResponseTooLargeError,
     ToolPolicyDeniedError,
+    ToolArgumentsInvalidError,
+    check_tool_arguments,
     _to_tool_list,
     enforce_response_ceiling,
     ensure_tool_allowed,
@@ -205,7 +207,12 @@ def _build_proxy_handlers(
             )
         try:
             return await _call_tool(ctx, params)
-        except (ToolPolicyDeniedError, ResponseTooLargeError, MCPError) as exc:
+        except (
+            ToolPolicyDeniedError,
+            ToolArgumentsInvalidError,
+            ResponseTooLargeError,
+            MCPError,
+        ) as exc:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=str(exc))],
                 is_error=True,
@@ -227,6 +234,7 @@ def _build_proxy_handlers(
             # same policy check runs before any downstream contact.
             ensure_tool_allowed(name)
             tools = await downstream.list_tools()
+            check_tool_arguments(tools, name, arguments)
             args = await decorate_args_with_oauth_token(
                 tools, name, arguments, access_token
             )
