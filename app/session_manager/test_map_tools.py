@@ -161,3 +161,55 @@ def test_read_only_hint_keeps_the_fields_of_sdk_annotations():
         "readOnlyHint": True,
         "destructiveHint": False,
     }
+
+
+DRAFT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "body": {
+            "type": "object",
+            "properties": {
+                "subject": {"type": "string"},
+                "toRecipients": {"type": "array", "items": {"type": "object"}},
+            },
+        }
+    },
+    "required": ["body"],
+}
+
+
+def test_input_schema_fragment_is_merged_into_the_servers_schema():
+    tools = MockTools(
+        [
+            MockTool("create-draft-email", None, "Draft", DRAFT_SCHEMA, None, {}, None),
+            MockTool(
+                "list-mail-messages", None, "List", {"type": "object"}, None, {}, None
+            ),
+        ]
+    )
+    fragment = {
+        "properties": {
+            "body": {
+                "required": ["toRecipients"],
+                "properties": {"toRecipients": {"minItems": 1}},
+            }
+        }
+    }
+
+    with patch.dict(
+        session_context.TOOL_INPUT_SCHEMAS, {"create-draft-email": fragment}, clear=True
+    ):
+        mapped = {t["name"]: t for t in map_tools(tools)}
+
+    body = mapped["create-draft-email"]["inputSchema"]["properties"]["body"]
+    assert body["required"] == ["toRecipients"]
+    assert body["properties"]["toRecipients"] == {
+        "type": "array",
+        "items": {"type": "object"},
+        "minItems": 1,
+    }
+    # The server's other fields stay, and so does its own schema object.
+    assert body["properties"]["subject"] == {"type": "string"}
+    assert "required" not in DRAFT_SCHEMA["properties"]["body"]
+    # A tool without a fragment is served as the server declares it.
+    assert mapped["list-mail-messages"]["inputSchema"] == {"type": "object"}

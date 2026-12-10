@@ -39,6 +39,9 @@ absent the global environment variable applies):
 - ``tool_output_schemas`` (object): tool name -> output JSON schema, layered
   over ``TOOL_OUTPUT_SCHEMAS`` for this server only. Inline schemas only, no
   file paths.
+- ``tool_input_schemas`` (object): tool name -> JSON schema fragment merged
+  into the tool's input schema, layered over ``TOOL_INPUT_SCHEMAS`` for this
+  server only. Inline fragments only, no file paths.
 - ``env_from`` (object): child variable -> bridge variable. The child gets
   the bridge variable's value under its own name, e.g. a Kubernetes
   Secret mounted on the bridge for this server only. With ``isolate`` no
@@ -199,6 +202,7 @@ class ServerConfig:
     effect_tools: Optional[tuple[str, ...]] = None
     forward_access_token: Optional[bool] = None
     tool_output_schemas: Optional[dict[str, Any]] = None
+    tool_input_schemas: Optional[dict[str, Any]] = None
     isolate: Optional[bool] = None
     env_from: dict[str, str] = field(default_factory=dict)
     settings: dict[str, str] = field(default_factory=dict)
@@ -299,6 +303,16 @@ class ServerConfig:
                 "names to schema objects"
             )
 
+        tool_input_schemas = raw.get("tool_input_schemas")
+        if tool_input_schemas is not None and not (
+            isinstance(tool_input_schemas, dict)
+            and all(isinstance(v, dict) for v in tool_input_schemas.values())
+        ):
+            raise ValueError(
+                f"MCP server {server_id!r} tool_input_schemas must map tool "
+                "names to schema objects"
+            )
+
         settings = raw.get("settings") or {}
         if not isinstance(settings, dict):
             raise ValueError(f"MCP server {server_id!r} settings must be an object")
@@ -333,6 +347,7 @@ class ServerConfig:
             effect_tools=effect_tools,
             forward_access_token=forward_access_token,
             tool_output_schemas=tool_output_schemas,
+            tool_input_schemas=tool_input_schemas,
             isolate=isolate,
             env_from=_env_mapping(server_id, "env_from", raw.get("env_from"), "env"),
             settings=dict(settings),
@@ -494,6 +509,15 @@ def current_tool_output_schemas(base: dict[str, Any]) -> dict[str, Any]:
         return base
     merged = dict(base)
     merged.update(server.tool_output_schemas)
+    return merged
+
+
+def current_tool_input_schemas(base: dict[str, Any]) -> dict[str, Any]:
+    server = current_server()
+    if not server or not server.tool_input_schemas:
+        return base
+    merged = dict(base)
+    merged.update(server.tool_input_schemas)
     return merged
 
 

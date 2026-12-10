@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from app.multi_server import (
     current_setting,
+    current_tool_input_schemas,
     current_tool_output_schemas,
     remote_proxy_url,
     trace_query_url,
@@ -80,25 +81,23 @@ def is_dry_run_effect_call(
 TGI_ENABLED = os.environ.get("TGI_URL", None) is not None
 
 
-def _load_tool_output_schemas():
-    def _load_env_mapping(env_name: str) -> dict:
-        raw = os.environ.get(env_name)
-        if not raw:
-            return {}
-        try:
-            parsed = json.loads(raw)
-        except Exception as e:
-            print(f"Error parsing {env_name}: {e}")
-            return {}
-        if not isinstance(parsed, dict):
-            print(f"Error parsing {env_name}: expected a JSON object mapping")
-            return {}
-        return parsed
+def _load_env_mapping(env_name: str) -> dict:
+    raw = os.environ.get(env_name)
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except Exception as e:
+        print(f"Error parsing {env_name}: {e}")
+        return {}
+    if not isinstance(parsed, dict):
+        print(f"Error parsing {env_name}: expected a JSON object mapping")
+        return {}
+    return parsed
 
-    # Backwards compatibility: support legacy singular env name too.
-    schemas = _load_env_mapping("TOOL_OUTPUT_SCHEMA")
-    schemas.update(_load_env_mapping("TOOL_OUTPUT_SCHEMAS"))
 
+def _read_schema_files(schemas: dict) -> dict:
+    """A value that is a string is a path to the schema's JSON file."""
     for tool_name, schema_or_path in schemas.items():
         if isinstance(schema_or_path, str):
             try:
@@ -111,7 +110,20 @@ def _load_tool_output_schemas():
     return schemas
 
 
+def _load_tool_output_schemas():
+    # Backwards compatibility: support legacy singular env name too.
+    schemas = _load_env_mapping("TOOL_OUTPUT_SCHEMA")
+    schemas.update(_load_env_mapping("TOOL_OUTPUT_SCHEMAS"))
+    return _read_schema_files(schemas)
+
+
 TOOL_OUTPUT_SCHEMAS = _load_tool_output_schemas()
+
+# Tool name -> a JSON schema fragment merged into the input schema the server
+# declares for that tool (objects merge key by key, anything else replaces).
+# For a server whose own schema is too loose, e.g. a mail tool that accepts a
+# message without recipients.
+TOOL_INPUT_SCHEMAS = _read_schema_files(_load_env_mapping("TOOL_INPUT_SCHEMAS"))
 
 
 def _canonicalize_tool_name(tool_name: str) -> str:
@@ -634,3 +646,14 @@ WORKFLOW_DB_BACKEND = os.getenv("WORKFLOW_DB_BACKEND", "sqlite")
 WORKFLOW_DB_PATH = os.getenv("WORKFLOW_DB_PATH", "")
 WORKFLOW_DATABASE_URL = os.getenv("WORKFLOW_DATABASE_URL", "")
 WORKFLOW_MAX_PARALLEL_AGENTS = int(os.getenv("WORKFLOW_MAX_PARALLEL_AGENTS", "4"))
+
+
+def get_tool_input_schema_patch(tool_name: str):
+    """The fragment merged into a tool's input schema, by exact name.
+
+    In multi-server mode the current server's own fragments take precedence.
+    """
+    if not isinstance(tool_name, str) or not tool_name:
+        return None
+    patch = current_tool_input_schemas(TOOL_INPUT_SCHEMAS).get(tool_name)
+    return patch if isinstance(patch, dict) else None

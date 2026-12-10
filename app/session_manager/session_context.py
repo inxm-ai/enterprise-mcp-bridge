@@ -14,6 +14,7 @@ from mcp import types as mcp_types
 
 from app.utils.mcp_operation import is_mcp_error
 from app.utils import mcp_fields
+from app.utils.schema_patch import merge_schema
 from app.utils.exception_logging import upstream_phase
 from app.utils.discovery_timeout import with_discovery_deadline, is_discovery_timeout
 from app.elicitation import ElicitationRequiredError, InvalidUserFeedbackError
@@ -38,9 +39,11 @@ from app.utils.mcp_operation import (
 )
 from app.vars import (
     MCP_MAP_HEADER_TO_INPUT,
+    TOOL_INPUT_SCHEMAS,
     TOOL_OUTPUT_SCHEMAS,
     MCP_BASE_PATH,
     READ_ONLY_TOOLS,
+    get_tool_input_schema_patch,
     get_tool_output_schema,
     tool_matches_patterns,
 )
@@ -50,6 +53,7 @@ from app.multi_server import (
     current_base_path,
     current_command,
     current_forward_access_token,
+    current_tool_input_schemas,
     current_tool_output_schemas,
     current_remote_url,
     current_tool_filters,
@@ -279,6 +283,7 @@ def _cache_signature() -> dict:
         "exclude": exclude_tools,
         "map_header_to_input": app_vars.per_server_header_map(MCP_MAP_HEADER_TO_INPUT),
         "tool_output_schemas": current_tool_output_schemas(TOOL_OUTPUT_SCHEMAS),
+        "tool_input_schemas": current_tool_input_schemas(TOOL_INPUT_SCHEMAS),
         "read_only_tools": READ_ONLY_TOOLS,
         "server": current_command(os.environ.get("MCP_SERVER_COMMAND", ""))
         or current_remote_url(os.environ.get("MCP_REMOTE_SERVER", "")),
@@ -352,6 +357,11 @@ def map_tools(tools):
             input_schema_copy = copy.deepcopy(input_schema)
         except Exception:
             input_schema_copy = input_schema
+
+        # A configured fragment tightens the server's own schema (TOOL_INPUT_SCHEMAS).
+        patch = get_tool_input_schema_patch(name)
+        if patch and isinstance(input_schema_copy, dict):
+            input_schema_copy = merge_schema(input_schema_copy, patch)
 
         if isinstance(input_schema_copy, dict) and input_schema_copy.get("properties"):
             props = input_schema_copy.get("properties", {})
