@@ -700,6 +700,11 @@ value. Other auth providers send placeholders unchanged. A header whose value
 holds a placeholder is never taken from the incoming request, whatever
 `MCP_REMOTE_SERVER_FORWARD_HEADERS` allows (names compared case-insensitively).
 
+A caller with stored fields but no stored key is refused before the remote is
+contacted when `MCP_CONNECTION_KEY_REQUIRED=true`, or when no
+`MCP_REMOTE_HEADER_*` value holds a placeholder (the key is then the only
+credential the remote would get).
+
 ### Tool annotations
 
 #### READ_ONLY_TOOLS

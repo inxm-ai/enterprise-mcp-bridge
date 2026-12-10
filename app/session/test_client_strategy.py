@@ -1073,6 +1073,38 @@ def test_user_api_key_fields_fill_headers_and_send_no_authorization(monkeypatch)
     assert "Authorization" not in strategy.headers
 
 
+@pytest.mark.parametrize("key_required, field_headers", [(True, True), (False, False)])
+def test_user_api_key_fields_without_a_needed_key_fail_closed(
+    monkeypatch, key_required, field_headers
+):
+    """Stored fields alone never reach a remote that expects the key: one that
+    declares the key as required, or one where no header takes a field."""
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": None,
+            "token_type": "Bearer",
+            "fields": {
+                "host": "somefakehost",
+                "user": "somefakeuser",
+                "password": "somefakepassword",
+            },
+        },
+    )
+    if key_required:
+        monkeypatch.setenv("MCP_CONNECTION_KEY_REQUIRED", "true")
+    if not field_headers:
+        monkeypatch.delenv("MCP_REMOTE_HEADER_X_MAIL_HOST")
+        monkeypatch.delenv("MCP_REMOTE_HEADER_X_MAIL_LOGIN")
+    with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+        client_strategy.build_mcp_client_strategy(
+            access_token="user-jwt", requested_group=None
+        )
+    assert "No key stored" in str(excinfo.value)
+    assert "somefake" not in str(excinfo.value)
+
+
 def test_user_api_key_missing_field_fails_closed(monkeypatch):
     _user_api_key_remote(
         monkeypatch,

@@ -119,6 +119,18 @@ def field_header_names() -> set[str]:
     }
 
 
+def stored_key_required() -> bool:
+    """Whether a `user-api-key` caller with stored fields still needs a key.
+
+    True when `MCP_CONNECTION_KEY_REQUIRED=true`, or when no header takes a
+    `{field:...}` value, so the key is the only credential the remote gets.
+    """
+    return (
+        os.environ.get("MCP_CONNECTION_KEY_REQUIRED", "").strip().lower() == "true"
+        or not field_header_names()
+    )
+
+
 def _describe_log_data(data: object) -> str:
     """Safe metadata about an MCP log payload — never its content.
 
@@ -486,6 +498,13 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
                     )
                 token_value = self.access_token
                 logger.info("[RemoteMCP] Falling back to incoming access token")
+
+        if fields and not token_value and stored_key_required():
+            # Stored fields alone must not reach a remote that expects a key.
+            raise UserLoggedOutException(
+                "No key stored for this connection. Update your credentials "
+                "in your profile under Connections."
+            )
 
         if token_value:
             token_type = (
