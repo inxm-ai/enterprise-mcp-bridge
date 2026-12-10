@@ -22,13 +22,15 @@ jobs:
           context: .
           file: ./Dockerfile
           target: testing
+          pull: true
           push: false
 
-      - name: Build Docker image, this will also run tests
+      - name: Build production Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
+          pull: true
           push: false
 
   package_install_and_conformance:

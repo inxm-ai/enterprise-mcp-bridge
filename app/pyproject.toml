@@ -14,7 +14,11 @@ dependencies = [
     "uvicorn",
     "mcp[cli]>=2.2,<3",
     "celery",
-    "PyJWT",
+    "PyJWT>=2.14.0",
+    # Security floors for dependencies pulled in by HTTP and OTLP.
+    "certifi>=2026.10.18",
+    "starlette>=1.0.1",
+    "grpcio>=1.84.1",
     "requests",
     "aiohttp",
     "prometheus-fastapi-instrumentator>=8,<9",
