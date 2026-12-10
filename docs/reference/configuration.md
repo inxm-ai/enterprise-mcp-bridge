@@ -469,9 +469,16 @@ GET {AUTH_TOKENS_INTERNAL_URL}/api/internal/connection-key/{email}/{connection}
 Headers: X-Service-ID: {SERVICE_NAME}, X-Internal-Secret: {INTERNAL_API_SECRET}
 
 200 {"success": true, "connection": "...", "key": "<raw key>"}
+200 {"success": true, "connection": "...", "fields": {"<name>": "<value>"}}
 404 no key stored           -> surfaced to the user as "add a key in your profile"
 401/403 auth failure        -> retrieval error (fail closed)
 ```
+
+A connection may store named fields instead of (or besides) the key. Their
+values fill `{field:<name>}` placeholders in `MCP_REMOTE_HEADER_*` values
+(see below). An entry with fields but no `key` sends no auth header. Field
+values are never logged; the retrieval log records only how many fields were
+used.
 
 #### AUTH_PROVIDER=gcp-metadata / azure-metadata / aws-metadata (ambient cloud identity)
 
@@ -677,6 +684,19 @@ MCP_REMOTE_HEADER_X_CLIENT_VERSION="1.0.0"
 Sent as HTTP headers:
 - `X-API-KEY: secret-key-123`
 - `X-Client-Version: 1.0.0`
+
+With `AUTH_PROVIDER=user-api-key`, a value may contain `{field:<name>}`
+placeholders (`<name>` matches `^[a-z][a-z0-9_]{0,31}$`), filled per request
+from the fields the calling user stored for the connection:
+
+```bash
+MCP_REMOTE_HEADER_X_MAIL_HOST="{field:host}"
+MCP_REMOTE_HEADER_X_MAIL_LOGIN="{field:username}:{field:password}"
+```
+
+A placeholder whose field the caller has not stored, or whose stored value
+contains control characters, fails closed like a missing key: the request is refused with a message naming the field, never a
+value. Other auth providers send placeholders unchanged.
 
 ### Tool annotations
 

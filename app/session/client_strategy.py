@@ -1,10 +1,11 @@
 import json
 import logging
 import os
+import re
 import threading
 from abc import ABC, abstractmethod
 from contextlib import AsyncExitStack, asynccontextmanager
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Mapping, Optional
 from urllib.parse import urlparse
 
 import anyio
@@ -76,6 +77,36 @@ AMBIENT_IDENTITY_PROVIDERS = {"gcp-metadata", "azure-metadata", "aws-metadata"}
 # fail-closed path as the ambient providers.
 TOKEN_EXCHANGE_PROVIDER = "token-exchange"
 TOKEN_SERVICE_RETRY_AFTER_SECONDS = "5"
+
+
+# `{field:<name>}` in an MCP_REMOTE_HEADER_* value: one of the caller's
+# stored connection fields (AUTH_PROVIDER=user-api-key).
+FIELD_PLACEHOLDER = re.compile(r"\{field:([a-z][a-z0-9_]{0,31})\}")
+
+
+def resolve_field_placeholders(value: str, fields: Optional[Mapping[str, str]]) -> str:
+    """Fill each `{field:<name>}` from the caller's stored fields.
+
+    A field the caller has not stored fails closed, naming only the field.
+    """
+
+    def substitute(match: re.Match[str]) -> str:
+        name = match.group(1)
+        stored = (fields or {}).get(name)
+        if not stored:
+            raise UserLoggedOutException(
+                f"No value stored for connection field '{name}'. "
+                "Add it in your profile under Connections."
+            )
+        # A header value must not carry line breaks or other controls.
+        if any(ord(char) < 0x20 or ord(char) == 0x7F for char in stored):
+            raise UserLoggedOutException(
+                f"Connection field '{name}' contains control characters. "
+                "Save it again in your profile under Connections."
+            )
+        return stored
+
+    return FIELD_PLACEHOLDER.sub(substitute, value)
 
 
 def _describe_log_data(data: object) -> str:
@@ -382,6 +413,7 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
         token_value: Optional[str] = None
         token_result: Optional[dict[str, object]] = None
         authorization_value: Optional[str] = None
+        fields: Optional[Mapping[str, str]] = None
 
         if self.access_token and not self.forward_access_token:
             logger.info(
@@ -399,6 +431,8 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
                     logger.info(
                         "[RemoteMCP] Retrieved provider token via token exchange"
                     )
+                if auth_provider == "user-api-key" and token_result:
+                    fields = token_result.get("fields")  # type: ignore[assignment]
             except UserLoggedOutException:
                 raise
             except TokenServiceUnavailableError:
@@ -412,7 +446,7 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
             except Exception as exc:  # pragma: no cover - safety net
                 log_exception_with_details(logger, "[RemoteMCP]", exc)
 
-        if not token_value:
+        if not token_value and not fields:
             # Per-user API key mode must fail closed: falling back to the
             # shared bearer token or the incoming Keycloak token would
             # silently replace the user's identity with a shared one and
@@ -453,10 +487,11 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
             authorization_value = self._format_auth_header_value(
                 token_value, token_type
             )
-        else:
+        elif not fields:
+            # Stored fields without a key: no Authorization header at all.
             self._prepare_fallback_headers()
 
-        self._add_env_headers()
+        self._add_env_headers(fields)
         self._forward_allowed_headers()
         if authorization_value:
             self.headers[MCP_REMOTE_AUTH_HEADER_NAME] = authorization_value
@@ -515,11 +550,14 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
             )
         return f"{token_type} {token_value}"
 
-    def _add_env_headers(self) -> None:
+    def _add_env_headers(self, fields: Optional[Mapping[str, str]] = None) -> None:
+        resolve_fields = current_auth_provider(AUTH_PROVIDER) == "user-api-key"
         for key, value in os.environ.items():
             if key.startswith("MCP_REMOTE_HEADER_"):
                 header_name = key[len("MCP_REMOTE_HEADER_") :].replace("_", "-")
                 if header_name and value:
+                    if resolve_fields:
+                        value = resolve_field_placeholders(value, fields)
                     self.headers[header_name] = value
                     logger.info(
                         f"[RemoteMCP] Adding custom header from environment: {header_name}"
