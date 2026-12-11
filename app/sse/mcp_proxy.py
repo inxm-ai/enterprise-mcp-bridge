@@ -43,12 +43,11 @@ from app.session import mcp_session
 from app.session_manager.session_context import (
     ResponseTooLargeError,
     ToolPolicyDeniedError,
-    _to_tool_list,
     enforce_response_ceiling,
     ensure_tool_allowed,
-    filter_tools,
     inject_headers_into_args,
     list_resources as _list_resources_helper,
+    map_mcp_tools,
 )
 from app.utils import mcp_fields
 from app.utils.mcp_operation import (
@@ -187,7 +186,7 @@ def _build_proxy_handlers(
     async def list_tools(ctx, params) -> types.ListToolsResult:
         await still_allowed(listing=True)
         tools = await downstream.list_tools()
-        return types.ListToolsResult(tools=filter_tools(_to_tool_list(tools)))
+        return types.ListToolsResult(tools=map_mcp_tools(tools))
 
     async def call_tool(
         ctx, params: types.CallToolRequestParams

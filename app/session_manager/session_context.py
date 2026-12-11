@@ -383,6 +383,42 @@ def map_tools(tools):
     return filtered_tools
 
 
+# The MCP spec requires a tool's inputSchema to be an object schema.
+EMPTY_INPUT_SCHEMA = {"type": "object"}
+
+
+def map_mcp_tools(tools: Any) -> list[mcp_types.Tool]:
+    """`map_tools` applied to MCP ``Tool`` models, for transports that speak MCP.
+
+    Fields the REST shape does not carry (icons, execution) are kept as listed.
+    """
+    mapped_by_name = {mapped["name"]: mapped for mapped in map_tools(tools)}
+    result: list[mcp_types.Tool] = []
+    for tool in _to_tool_list(tools):
+        mapped = mapped_by_name.get(get_tool_name(tool))
+        if mapped is None:
+            continue
+        listed = (
+            mcp_fields.dump(tool, exclude_none=True)
+            if hasattr(tool, "model_dump")
+            else dict(tool)
+        )
+        annotations = mapped["annotations"]
+        if annotations is not None and hasattr(annotations, "model_dump"):
+            annotations = mcp_fields.dump(annotations, exclude_none=True)
+        result.append(
+            mcp_types.Tool.model_validate(
+                {
+                    **listed,
+                    "inputSchema": mapped["inputSchema"] or EMPTY_INPUT_SCHEMA,
+                    "outputSchema": mapped["outputSchema"],
+                    "annotations": annotations,
+                }
+            )
+        )
+    return result
+
+
 def _read_tools_cache() -> list[dict[str, Any]] | None:
     """Return cached tools when available and valid."""
     if not TOOLS_CACHE_ENABLED:
