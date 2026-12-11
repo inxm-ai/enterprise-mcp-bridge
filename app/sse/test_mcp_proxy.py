@@ -271,6 +271,55 @@ class TestProxyServerBuilder:
         assert result.tools is not None
 
     @pytest.mark.asyncio
+    async def test_list_tools_applies_env_schema_and_read_only_hint(self):
+        downstream = _make_mock_downstream()
+        handlers = _build_proxy_handlers(
+            downstream, access_token=None, incoming_headers=None, session_key="s"
+        )
+        schema = {"type": "object", "properties": {"value": {"type": "string"}}}
+
+        with (
+            patch.dict("app.vars.TOOL_OUTPUT_SCHEMAS", {"my_tool": schema}),
+            patch("app.session_manager.session_context.READ_ONLY_TOOLS", ["my_tool"]),
+        ):
+            result = await handlers["on_list_tools"](None, None)
+
+        [tool] = result.tools
+        assert tool.output_schema == schema
+        assert tool.annotations.read_only_hint is True
+        assert tool.annotations.destructive_hint is False
+
+    @pytest.mark.asyncio
+    async def test_list_tools_hides_header_mapped_inputs_and_keeps_icons(self):
+        downstream = _make_mock_downstream()
+        downstream.list_tools.return_value = SimpleNamespace(
+            tools=[
+                types.Tool(
+                    name="my_tool",
+                    input_schema={
+                        "type": "object",
+                        "properties": {"x": {"type": "string"}},
+                        "required": ["x"],
+                    },
+                    icons=[types.Icon(src="https://example.invalid/i.png")],
+                )
+            ]
+        )
+        handlers = _build_proxy_handlers(
+            downstream, access_token=None, incoming_headers=None, session_key="s"
+        )
+
+        with patch(
+            "app.session_manager.session_context.MCP_MAP_HEADER_TO_INPUT",
+            {"x": "x-tenant"},
+        ):
+            result = await handlers["on_list_tools"](None, None)
+
+        [tool] = result.tools
+        assert tool.input_schema == {"type": "object"}
+        assert tool.icons[0].src == "https://example.invalid/i.png"
+
+    @pytest.mark.asyncio
     async def test_call_tool_proxies_to_downstream(self):
         downstream = _make_mock_downstream()
         handlers = _build_proxy_handlers(
