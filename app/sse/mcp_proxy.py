@@ -47,13 +47,20 @@ from app.session_manager.session_context import (
     ensure_tool_allowed,
     inject_headers_into_args,
     list_resources as _list_resources_helper,
+    listed_output_schema,
     map_mcp_tools,
 )
 from app.utils import mcp_fields
+from app.utils.structured_text_parser import structured_from_text_content
 from app.utils.mcp_operation import (
+    ERROR_TYPE_STRUCTURED_OUTPUT_MISSING,
     MCP_METHOD_PROMPTS_GET,
     MCP_METHOD_RESOURCES_READ,
     MCP_METHOD_TOOLS_CALL,
+    STRUCTURED_CONTENT_SOURCE_ATTRIBUTE,
+    STRUCTURED_CONTENT_SOURCE_TEXT,
+    STRUCTURED_CONTENT_SOURCE_UNPARSEABLE,
+    STRUCTURED_CONTENT_SOURCE_UPSTREAM,
     TRANSPORT_SSE,
     classify_error_result,
     downstream_call_kwargs,
@@ -159,6 +166,38 @@ def _request_telemetry_context(ctx: Optional[ServerRequestContext]) -> dict:
     return info
 
 
+STRUCTURED_OUTPUT_MISSING_MESSAGE = (
+    "The tool declares an output schema but returned neither structured "
+    "content nor text that parses as a JSON object."
+)
+
+
+def with_structured_content(
+    result: Any, output_schema: Optional[dict]
+) -> tuple[Any, Optional[str]]:
+    """The successful result with the structuredContent its output schema demands, and its source.
+
+    MCP clients reject a schema tool's result without an object as
+    structuredContent, so other text becomes an explicit tool error.
+    """
+    if output_schema is None:
+        return result, None
+    if mcp_fields.has_structured_content(result):
+        return result, STRUCTURED_CONTENT_SOURCE_UPSTREAM
+    parsed = structured_from_text_content(result)
+    if not isinstance(parsed, dict):
+        error = types.CallToolResult(
+            content=[
+                types.TextContent(type="text", text=STRUCTURED_OUTPUT_MISSING_MESSAGE),
+                *mcp_fields.content(result),
+            ],
+            is_error=True,
+        )
+        return error, STRUCTURED_CONTENT_SOURCE_UNPARSEABLE
+    mcp_fields.set_structured_content(result, parsed)
+    return result, STRUCTURED_CONTENT_SOURCE_TEXT
+
+
 def _build_proxy_handlers(
     downstream,
     access_token: Optional[str],
@@ -243,6 +282,21 @@ def _build_proxy_handlers(
                     if mcp_fields.is_error(result):
                         result = scope_rejection.prefix_result(result, name)
                         op.record_error_result(classify_error_result(result), result)
+                        return result
+                    result, source = with_structured_content(
+                        result, listed_output_schema(tools, name)
+                    )
+                    op.set_attribute(STRUCTURED_CONTENT_SOURCE_ATTRIBUTE, source)
+                    if source in (
+                        STRUCTURED_CONTENT_SOURCE_TEXT,
+                        STRUCTURED_CONTENT_SOURCE_UNPARSEABLE,
+                    ):
+                        # The rewritten result is larger than the one measured above.
+                        result = enforce_response_ceiling(result)
+                    if source == STRUCTURED_CONTENT_SOURCE_UNPARSEABLE:
+                        op.record_error_result(
+                            ERROR_TYPE_STRUCTURED_OUTPUT_MISSING, result
+                        )
                     else:
                         op.record_success(result)
                     return result

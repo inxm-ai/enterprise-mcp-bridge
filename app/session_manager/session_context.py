@@ -303,6 +303,19 @@ def with_read_only_hint(name: str, annotations: Any) -> Any:
     return {**base, "readOnlyHint": True, "destructiveHint": False}
 
 
+def tool_output_schema(tool: Any, name: str) -> Any:
+    """The tool's own outputSchema, else the one TOOL_OUTPUT_SCHEMAS configures for `name`."""
+    if isinstance(tool, dict):
+        schema = tool.get("outputSchema")
+        if schema is None:
+            schema = (tool.get("function") or {}).get("outputSchema")
+    else:
+        schema = mcp_fields.output_schema(tool)
+        if schema is None and hasattr(tool, "function"):
+            schema = getattr(getattr(tool, "function"), "outputSchema", None)
+    return schema if schema is not None else get_tool_output_schema(name)
+
+
 def map_tools(tools):
     """Map tools with INCLUDE_TOOLS and EXCLUDE_TOOLS filters applied."""
 
@@ -320,11 +333,6 @@ def map_tools(tools):
             input_schema = tool.get("inputSchema")
             if input_schema is None:
                 input_schema = (tool.get("function") or {}).get("parameters")
-            output_schema = tool.get("outputSchema")
-            if output_schema is None:
-                output_schema = (tool.get("function") or {}).get("outputSchema")
-            if output_schema is None:
-                output_schema = get_tool_output_schema(name)
             annotations = tool.get("annotations")
             meta = tool.get("meta")
         else:
@@ -335,11 +343,6 @@ def map_tools(tools):
             input_schema = mcp_fields.input_schema(tool)
             if input_schema is None and hasattr(tool, "function"):
                 input_schema = getattr(getattr(tool, "function"), "parameters", None)
-            output_schema = mcp_fields.output_schema(tool)
-            if output_schema is None and hasattr(tool, "function"):
-                output_schema = getattr(getattr(tool, "function"), "outputSchema", None)
-            if output_schema is None:
-                output_schema = get_tool_output_schema(name)
             annotations = getattr(tool, "annotations", None)
             meta = getattr(tool, "meta", None)
 
@@ -373,7 +376,7 @@ def map_tools(tools):
                 "title": title,
                 "description": description,
                 "inputSchema": input_schema_copy,
-                "outputSchema": output_schema,
+                "outputSchema": tool_output_schema(tool, name),
                 "annotations": with_read_only_hint(name, annotations),
                 "meta": meta,
                 "url": f"{current_base_path(MCP_BASE_PATH)}/tools/{name}",
@@ -417,6 +420,12 @@ def map_mcp_tools(tools: Any) -> list[mcp_types.Tool]:
             )
         )
     return result
+
+
+def listed_output_schema(tools: Any, name: str) -> dict[str, Any] | None:
+    """The outputSchema discovery lists for tool `name`, read from that one tool."""
+    tool = next((t for t in _to_tool_list(tools) if get_tool_name(t) == name), None)
+    return None if tool is None else tool_output_schema(tool, name)
 
 
 def _read_tools_cache() -> list[dict[str, Any]] | None:

@@ -161,3 +161,32 @@ def test_read_only_hint_keeps_the_fields_of_sdk_annotations():
         "readOnlyHint": True,
         "destructiveHint": False,
     }
+
+
+ENV_SCHEMA = {"type": "object", "properties": {"from_env": {"type": "string"}}}
+NATIVE_SCHEMA = {"type": "object", "properties": {"native": {"type": "string"}}}
+
+
+def _listing():
+    return MockTools(
+        [
+            mcp_types.Tool(name="native", input_schema={}, output_schema=NATIVE_SCHEMA),
+            mcp_types.Tool(name="plain", input_schema={}),
+        ]
+    )
+
+
+def test_listed_output_schema_matches_what_discovery_lists():
+    overrides = {"native": ENV_SCHEMA, "plain": ENV_SCHEMA}
+    with patch.dict("app.vars.TOOL_OUTPUT_SCHEMAS", overrides):
+        listed = {tool["name"]: tool["outputSchema"] for tool in map_tools(_listing())}
+        for name in ("native", "plain"):
+            assert (
+                session_context.listed_output_schema(_listing(), name) == listed[name]
+            )
+    assert listed == {"native": NATIVE_SCHEMA, "plain": ENV_SCHEMA}
+
+
+def test_listed_output_schema_of_an_unlisted_tool_is_absent():
+    with patch.dict("app.vars.TOOL_OUTPUT_SCHEMAS", {"missing": ENV_SCHEMA}):
+        assert session_context.listed_output_schema(_listing(), "missing") is None

@@ -19,6 +19,7 @@ from app.elicitation import ElicitationRequiredError
 from mcp.server import Server
 
 from app.sse.mcp_proxy import (
+    STRUCTURED_OUTPUT_MISSING_MESSAGE,
     _build_proxy_handlers,
     _build_proxy_server,
     _extract_access_token,
@@ -26,6 +27,7 @@ from app.sse.mcp_proxy import (
     sse_transport,
     _SSEConnectionApp,
     _SSEMessagesApp,
+    with_structured_content,
 )
 
 # ---------------------------------------------------------------------------
@@ -556,3 +558,125 @@ class TestSSEConnectionAppGroupValidation:
         )
         assert status_msg is not None
         assert status_msg["status"] == 403
+
+
+# ---------------------------------------------------------------------------
+# Structured content for tools with an output schema
+# ---------------------------------------------------------------------------
+
+OUTPUT_SCHEMA = {"type": "object", "properties": {"value": {"type": "string"}}}
+
+
+def _text_result(text):
+    return types.CallToolResult(content=[types.TextContent(type="text", text=text)])
+
+
+class TestWithStructuredContent:
+    def test_tool_without_schema_is_untouched(self):
+        result = _text_result('{"value": "a"}')
+        assert with_structured_content(result, None) == (result, None)
+        assert result.structured_content is None
+
+    def test_upstream_structured_content_is_kept(self):
+        result = types.CallToolResult(content=[], structured_content={"value": "up"})
+        assert with_structured_content(result, OUTPUT_SCHEMA) == (result, "upstream")
+        assert result.structured_content == {"value": "up"}
+
+    def test_json_text_becomes_structured_content(self):
+        result, source = with_structured_content(
+            _text_result('{"value": "a"}'), OUTPUT_SCHEMA
+        )
+        assert source == "parsed_text"
+        assert result.structured_content == {"value": "a"}
+        assert not result.is_error
+
+    def test_unparseable_text_is_a_tool_error_keeping_the_text(self):
+        result, source = with_structured_content(
+            _text_result("Mail sent."), OUTPUT_SCHEMA
+        )
+        assert source == "unparseable_text"
+        assert result.is_error
+        assert result.structured_content is None
+        assert [item.text for item in result.content] == [
+            STRUCTURED_OUTPUT_MISSING_MESSAGE,
+            "Mail sent.",
+        ]
+
+    def test_json_array_text_is_a_tool_error_not_structured_content(self):
+        result, source = with_structured_content(
+            _text_result('[{"value": "a"}]'), OUTPUT_SCHEMA
+        )
+        assert source == "unparseable_text"
+        assert result.is_error
+        assert result.structured_content is None
+        assert result.content[1].text == '[{"value": "a"}]'
+
+
+class TestCallToolStructuredContent:
+    @pytest.fixture
+    def tracer(self, monkeypatch):
+        from app.utils import mcp_operation
+        from app.utils_tests.recording_tracer import RecordingTracer
+
+        tracer = RecordingTracer()
+        monkeypatch.setattr(mcp_operation, "_tracer", tracer)
+        return tracer
+
+    async def _call(self, result_text):
+        downstream = _make_mock_downstream()
+        downstream.call_tool.return_value = _text_result(result_text)
+        handlers = _build_proxy_handlers(
+            downstream, access_token=None, incoming_headers={}, session_key="s"
+        )
+        params = types.CallToolRequestParams(name="my_tool", arguments={})
+        with patch.dict("app.vars.TOOL_OUTPUT_SCHEMAS", {"my_tool": OUTPUT_SCHEMA}):
+            return await handlers["on_call_tool"](None, params)
+
+    @pytest.mark.asyncio
+    async def test_env_schema_tool_returning_json_text_gets_structured_content(
+        self, tracer
+    ):
+        result = await self._call('{"value": "a"}')
+
+        assert not result.is_error
+        assert result.structured_content == {"value": "a"}
+        [span] = tracer.spans
+        assert (
+            span.attributes["enterprise_mcp_bridge.result.structured_content_source"]
+            == "parsed_text"
+        )
+        assert span.attributes["enterprise_mcp_bridge.result.status"] == "success"
+
+    @pytest.mark.asyncio
+    async def test_result_grown_past_the_ceiling_by_structured_content_fails(
+        self, tracer
+    ):
+        from app.utils.mcp_operation import encoded_result_size
+
+        text = '{"value": "' + "a" * 200 + '"}'
+        original = encoded_result_size(_text_result(text))
+        grown = _text_result(text)
+        grown.structured_content = {"value": "a" * 200}
+        limit = (original + encoded_result_size(grown)) // 2
+        assert original < limit < encoded_result_size(grown)
+
+        with patch("app.vars.MCP_MAX_RESPONSE_BYTES", limit):
+            result = await self._call(text)
+
+        assert result.is_error
+        assert result.structured_content is None
+        assert "ceiling" in result.content[0].text
+        [span] = tracer.spans
+        assert span.attributes["error.type"] == "response_too_large"
+
+    @pytest.mark.asyncio
+    async def test_env_schema_tool_returning_plain_text_fails_explicitly(self, tracer):
+        result = await self._call("Mail sent.")
+
+        assert result.is_error
+        [span] = tracer.spans
+        assert (
+            span.attributes["enterprise_mcp_bridge.result.structured_content_source"]
+            == "unparseable_text"
+        )
+        assert span.attributes["error.type"] == "structured_output_missing"
