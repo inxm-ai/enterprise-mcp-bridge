@@ -56,6 +56,7 @@ ERROR_TYPE_DOWNSTREAM_EXECUTION = "downstream_execution_error"
 ERROR_TYPE_RESPONSE_TOO_LARGE = "response_too_large"
 ERROR_TYPE_BRIDGE_INTERNAL = "bridge_internal_error"
 ERROR_TYPE_UPSTREAM_RATE_LIMIT = "upstream_rate_limit"
+ERROR_TYPE_STRUCTURED_OUTPUT_MISSING = "structured_output_missing"
 MCP_INTERNAL_ERROR_CODE = -32603
 
 # ``detail.error`` of the HTTP errors built from upstream failures
@@ -64,6 +65,14 @@ UPSTREAM_ERROR_KINDS = ("upstream_failure", "upstream_auth_required")
 
 RESULT_STATUS_SUCCESS = "success"
 RESULT_STATUS_ERROR = "error"
+
+# Where a tool with an output schema got its structuredContent.
+STRUCTURED_CONTENT_SOURCE_ATTRIBUTE = (
+    "enterprise_mcp_bridge.result.structured_content_source"
+)
+STRUCTURED_CONTENT_SOURCE_UPSTREAM = "upstream"
+STRUCTURED_CONTENT_SOURCE_TEXT = "parsed_text"
+STRUCTURED_CONTENT_SOURCE_UNPARSEABLE = "unparseable_text"
 
 # Transport values for `enterprise_mcp_bridge.transport`.
 TRANSPORT_REST = "rest"
