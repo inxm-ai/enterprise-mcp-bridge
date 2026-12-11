@@ -8,6 +8,8 @@ import json
 import xml.etree.ElementTree as ET
 from typing import Any
 
+from app.utils import mcp_fields
+
 
 def _xml_element_to_dict(element: ET.Element) -> Any:
     children = list(element)
@@ -73,3 +75,17 @@ def try_parse_structured_text(text: str) -> Any | None:
     return next(
         (result for parser in _PARSERS if (result := parser(text)) is not None), None
     )
+
+
+def structured_from_text_content(result: Any) -> Any | None:
+    """The parsed value of the result's first text item that parses as structured text.
+
+    ``None`` when no text item parses; the result itself is not changed.
+    """
+    for item in mcp_fields.content(result):
+        if not mcp_fields.is_text_item(item):
+            continue
+        parsed = try_parse_structured_text(mcp_fields.read(item, "text", "text"))
+        if parsed is not None:
+            return parsed
+    return None
