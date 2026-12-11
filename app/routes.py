@@ -48,7 +48,7 @@ from app.utils.mcp_operation import (
     mcp_operation_span,
     safe_arg_keys,
 )
-from app.utils.structured_text_parser import try_parse_structured_text
+from app.utils.structured_text_parser import structured_from_text_content
 from app.utils import mcp_fields
 from app.session import (
     MCPLocalSessionTask,
@@ -691,15 +691,9 @@ async def _run_tool(
                         f"[Tool-Call] Result for tool {tool_name} already has structuredContent. Skipping parsing."
                     )
                 else:
-                    for content in mcp_fields.content(result):
-                        if not mcp_fields.is_text_item(content):
-                            continue
-                        text = mcp_fields.read(content, "text", "text")
-                        if text:
-                            parsed = try_parse_structured_text(text)
-                            if parsed is not None:
-                                mcp_fields.set_structured_content(result, parsed)
-                                break
+                    parsed = structured_from_text_content(result)
+                    if parsed is not None:
+                        mcp_fields.set_structured_content(result, parsed)
                 op.record_success(result)
             else:
                 op.record_error_result(classify_error_result(result), result)
