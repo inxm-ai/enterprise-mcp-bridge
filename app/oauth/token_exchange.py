@@ -210,6 +210,18 @@ def verified_keycloak_claims(token: str) -> Dict[str, Any]:
     return claims
 
 
+def stored_connection_fields(payload: Dict[str, Any]) -> Dict[str, str]:
+    """The named string values of a connection-key lookup; empty when none."""
+    fields = payload.get("fields")
+    if not isinstance(fields, dict):
+        return {}
+    return {
+        name: value
+        for name, value in fields.items()
+        if isinstance(name, str) and isinstance(value, str) and value
+    }
+
+
 class UserApiKeyTokenRetriever(TokenRetriever):
     """Per-user API keys for a connection (AUTH_PROVIDER=user-api-key).
 
@@ -298,18 +310,26 @@ class UserApiKeyTokenRetriever(TokenRetriever):
         except JSONDecodeError:
             return {"success": False, "error": "connection_key_lookup_failed"}
         key = payload.get("key")
-        if not key:
+        fields = stored_connection_fields(payload)
+        if not key and not fields:
             raise UserLoggedOutException(
                 f"No API key configured for connection '{self.connection_id}'. "
                 "Add one in your profile under Connections."
             )
-        self.logger.info(
-            mask_token(
-                f"[UserApiKey] Using per-user key for connection {self.connection_id}",
-                key,
-            )
-        )
-        return {"success": True, "access_token": key, "token_type": "Bearer"}
+        message = f"[UserApiKey] Using per-user key for connection {self.connection_id}"
+        if fields:
+            message = f"{message} ({len(fields)} field(s))"
+        for secret in [key, *fields.values()]:
+            message = mask_token(message, secret)
+        self.logger.info(message)
+        if not fields:
+            return {"success": True, "access_token": key, "token_type": "Bearer"}
+        return {
+            "success": True,
+            "access_token": key or None,
+            "token_type": "Bearer",
+            "fields": fields,
+        }
 
 
 class AmbientIdentityTokenRetriever(TokenRetriever):

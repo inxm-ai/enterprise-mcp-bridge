@@ -986,3 +986,186 @@ def test_an_unavailable_token_service_is_503_never_a_shared_credential(monkeypat
         )
     assert raised.value.status_code == 503
     assert raised.value.headers["Retry-After"]
+
+
+def test_resolve_field_placeholders_fills_and_fails_closed():
+    resolve = client_strategy.resolve_field_placeholders
+    fields = {"user": "somefakeuser", "password": "somefakepassword"}
+    assert resolve("plain", None) == "plain"
+    assert resolve("{field:user}:{field:password}", fields) == (
+        "somefakeuser:somefakepassword"
+    )
+    assert resolve("{token} {field:Bad}", fields) == "{token} {field:Bad}"
+    with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+        resolve("{field:host}", fields)
+    assert "host" in str(excinfo.value)
+    assert "somefake" not in str(excinfo.value)
+    with pytest.raises(client_strategy.UserLoggedOutException):
+        resolve("{field:user}", None)
+    with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+        resolve("{field:user}", {"user": "somefakeuser\r\nx-other: 1"})
+    assert "user" in str(excinfo.value)
+    assert "somefake" not in str(excinfo.value)
+
+
+def test_resolve_field_placeholders_refuses_non_ascii_values_by_name():
+    resolve = client_strategy.resolve_field_placeholders
+    for value in ["some fake päss", "somefake\x7fpass", "somefake\tpass"]:
+        with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+            resolve("{field:password}", {"password": value})
+        message = str(excinfo.value)
+        assert "'password'" in message and "printable ASCII" in message
+        assert "somefake" not in message
+    assert resolve("{field:password}", {"password": "some fake ~pass!"}) == (
+        "some fake ~pass!"
+    )
+
+
+def _user_api_key_remote(monkeypatch, retrieved):
+    class FieldsRetriever:
+        def retrieve_token(self, token):
+            return retrieved
+
+    class FieldsFactory:
+        def get(self):
+            return FieldsRetriever()
+
+    @asynccontextmanager
+    async def fake_streamable_client(url, headers=None, auth=None):
+        yield object(), object()
+
+    monkeypatch.setattr(client_strategy, "TokenRetrieverFactory", FieldsFactory)
+    monkeypatch.setattr(client_strategy, "_streamable_client", fake_streamable_client)
+    monkeypatch.setattr(client_strategy, "ClientSession", DummyClientSession)
+    monkeypatch.setattr(client_strategy, "AUTH_PROVIDER", "user-api-key")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_SERVER", "https://remote.example")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_SCOPE", "")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_REDIRECT_URI", "")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_CLIENT_ID", "")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_CLIENT_SECRET", "")
+    monkeypatch.setattr(client_strategy, "MCP_REMOTE_BEARER_TOKEN", "static-token")
+    monkeypatch.setenv("MCP_SERVER_COMMAND", "")
+    monkeypatch.setenv("MCP_REMOTE_HEADER_X_MAIL_HOST", "{field:host}")
+    monkeypatch.setenv(
+        "MCP_REMOTE_HEADER_X_MAIL_LOGIN", "{field:user}:{field:password}"
+    )
+
+
+def test_user_api_key_fields_fill_headers_and_send_no_authorization(monkeypatch):
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": None,
+            "token_type": "Bearer",
+            "fields": {
+                "host": "somefakehost",
+                "user": "somefakeuser",
+                "password": "somefakepassword",
+            },
+        },
+    )
+    strategy = client_strategy.build_mcp_client_strategy(
+        access_token="user-jwt", requested_group=None
+    )
+    assert strategy.headers["X-MAIL-HOST"] == "somefakehost"
+    assert strategy.headers["X-MAIL-LOGIN"] == "somefakeuser:somefakepassword"
+    assert "Authorization" not in strategy.headers
+
+
+@pytest.mark.parametrize("key_required, field_headers", [(True, True), (False, False)])
+def test_user_api_key_fields_without_a_needed_key_fail_closed(
+    monkeypatch, key_required, field_headers
+):
+    """Stored fields alone never reach a remote that expects the key: one that
+    declares the key as required, or one where no header takes a field."""
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": None,
+            "token_type": "Bearer",
+            "fields": {
+                "host": "somefakehost",
+                "user": "somefakeuser",
+                "password": "somefakepassword",
+            },
+        },
+    )
+    if key_required:
+        monkeypatch.setenv("MCP_CONNECTION_KEY_REQUIRED", "true")
+    if not field_headers:
+        monkeypatch.delenv("MCP_REMOTE_HEADER_X_MAIL_HOST")
+        monkeypatch.delenv("MCP_REMOTE_HEADER_X_MAIL_LOGIN")
+    with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+        client_strategy.build_mcp_client_strategy(
+            access_token="user-jwt", requested_group=None
+        )
+    assert "No key stored" in str(excinfo.value)
+    assert "somefake" not in str(excinfo.value)
+
+
+def test_user_api_key_missing_field_fails_closed(monkeypatch):
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": "somefakekey",
+            "token_type": "Bearer",
+            "fields": {"host": "somefakehost"},
+        },
+    )
+    with pytest.raises(client_strategy.UserLoggedOutException) as excinfo:
+        client_strategy.build_mcp_client_strategy(
+            access_token="user-jwt", requested_group=None
+        )
+    assert "'user'" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "forward, incoming",
+    [
+        (
+            ["x-mail-host", "X-Mail-Login", "X-Request-ID"],
+            {
+                "X-Mail-Host": "somefakeoverride",
+                "x-mail-login": "somefakeoverride",
+                "X-Request-ID": "req-1",
+            },
+        ),
+        (
+            ["*"],
+            {
+                "X-MAIL-HOST": "somefakeoverride",
+                "x-mail-login": "somefakeoverride",
+                "X-Request-ID": "req-1",
+            },
+        ),
+    ],
+)
+def test_field_headers_are_never_forwarded_from_the_caller(
+    monkeypatch, forward, incoming
+):
+    _user_api_key_remote(
+        monkeypatch,
+        {
+            "success": True,
+            "access_token": None,
+            "token_type": "Bearer",
+            "fields": {
+                "host": "somefakehost",
+                "user": "somefakeuser",
+                "password": "somefakepassword",
+            },
+        },
+    )
+    import app.vars as vars_module
+
+    monkeypatch.setattr(vars_module, "MCP_REMOTE_SERVER_FORWARD_HEADERS", forward)
+    strategy = client_strategy.build_mcp_client_strategy(
+        access_token="user-jwt", requested_group=None, incoming_headers=incoming
+    )
+    assert "somefakeoverride" not in strategy.headers.values()
+    assert strategy.headers["X-MAIL-HOST"] == "somefakehost"
+    assert strategy.headers["X-MAIL-LOGIN"] == "somefakeuser:somefakepassword"
+    assert "req-1" in strategy.headers.values()

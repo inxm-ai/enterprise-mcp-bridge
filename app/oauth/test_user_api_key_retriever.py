@@ -187,3 +187,56 @@ def test_verified_claims_accepts_allowlisted_azp(monkeypatch):
         token_exchange, "USER_API_KEY_ALLOWED_CLIENTS", ["orchestrator-client"]
     )
     assert verified_keycloak_claims("token")["email"] == "alice@inxm.ai"
+
+
+def test_retrieve_token_returns_stored_fields_without_logging_values(
+    monkeypatch, retriever, caplog
+):
+    monkeypatch.setattr(
+        token_exchange.requests,
+        "get",
+        lambda *a, **k: DummyResponse(
+            200,
+            {
+                "success": True,
+                "connection": "github-mcp",
+                "fields": {"host": "somefakehost", "password": "somefakepassword"},
+            },
+        ),
+    )
+    retriever.logger = token_exchange.logger
+    with caplog.at_level("INFO"):
+        result = retriever.retrieve_token(_user_token())
+
+    assert result == {
+        "success": True,
+        "access_token": None,
+        "token_type": "Bearer",
+        "fields": {"host": "somefakehost", "password": "somefakepassword"},
+    }
+    assert "2 field(s)" in caplog.text
+    assert "somefake" not in caplog.text
+
+
+def test_retrieve_token_with_key_and_fields(monkeypatch, retriever):
+    monkeypatch.setattr(
+        token_exchange.requests,
+        "get",
+        lambda *a, **k: DummyResponse(
+            200,
+            {"success": True, "key": "somefakekey", "fields": {"user": "somefakeuser"}},
+        ),
+    )
+    result = retriever.retrieve_token(_user_token())
+    assert result["access_token"] == "somefakekey"
+    assert result["fields"] == {"user": "somefakeuser"}
+
+
+def test_stored_connection_fields_keeps_only_string_values():
+    from app.oauth.token_exchange import stored_connection_fields
+
+    assert stored_connection_fields({"key": "somefakekey"}) == {}
+    assert stored_connection_fields({"fields": "not-a-map"}) == {}
+    assert stored_connection_fields(
+        {"fields": {"host": "h", "port": 1, "empty": ""}}
+    ) == {"host": "h"}
