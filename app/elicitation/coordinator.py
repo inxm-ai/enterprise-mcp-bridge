@@ -355,8 +355,8 @@ def parse_feedback_response(
 def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The content that accepts a confirmation form, or None for a real question.
 
-    A required yes/no `boolean` is answered yes; an optional one keeps its
-    `default`, so an extra choice the server left off is never switched on. A
+    A required yes/no `boolean` is answered yes; an optional field keeps its
+    `default` or is left out, so an extra choice is never switched on. A
     field whose value the form already holds (`const`, `default`, a one-value
     `enum`) gets that value. A required field of any other kind asks for input
     the platform does not have. A form outside the supported schema subset, or
@@ -374,11 +374,8 @@ def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str,
         enum_values = field.get("enum")
         if "const" in field:
             content[name] = field["const"]
-        elif field.get("type") == "boolean":
-            if name not in required and "default" in field:
-                content[name] = field["default"]
-            else:
-                content[name] = True
+        elif field.get("type") == "boolean" and name in required:
+            content[name] = True
         elif "default" in field:
             content[name] = field["default"]
         elif isinstance(enum_values, list) and len(enum_values) == 1:

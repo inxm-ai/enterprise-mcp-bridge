@@ -110,12 +110,12 @@ def test_confirmation_content_fills_only_what_the_form_decides(field_schema, val
     assert content == (None if value is None else {"value": value})
 
 
-def test_confirmation_content_answers_an_optional_yes_no_field():
+def test_confirmation_content_leaves_out_an_optional_yes_no_field():
     schema = {
         "type": "object",
         "properties": {"confirm": {"type": "boolean"}, "note": {"type": "string"}},
     }
-    assert confirmation_content(schema) == {"confirm": True}
+    assert confirmation_content(schema) == {}
 
 
 def test_confirmation_content_keeps_the_default_of_an_optional_yes_no_field():
