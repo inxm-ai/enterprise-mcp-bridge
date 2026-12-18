@@ -352,6 +352,43 @@ def parse_feedback_response(
     return {"action": "accept", "content": payload}
 
 
+def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """The content that accepts a confirmation form, or None for a real question.
+
+    A required yes/no `boolean` is answered yes; an optional field keeps its
+    `default` or is left out, so an extra choice is never switched on. A
+    field whose value the form already holds (`const`, `default`, a one-value
+    `enum`) gets that value. A required field of any other kind asks for input
+    the platform does not have. A form outside the supported schema subset, or
+    a malformed one, is a question for the person too.
+    """
+    try:
+        validate_supported_requested_schema(requested_schema)
+    except UnsupportedElicitationSchemaError:
+        return None
+    properties = _ensure_dict(requested_schema.get("properties"))
+    required = requested_schema.get("required") or []
+    content: dict[str, Any] = {}
+    for name, raw_field in properties.items():
+        field = _ensure_dict(raw_field)
+        enum_values = field.get("enum")
+        if "const" in field:
+            content[name] = field["const"]
+        elif field.get("type") == "boolean" and name in required:
+            content[name] = True
+        elif "default" in field:
+            content[name] = field["default"]
+        elif isinstance(enum_values, list) and len(enum_values) == 1:
+            content[name] = enum_values[0]
+        elif name in required:
+            return None
+    try:
+        jsonschema.validate(content, requested_schema)
+    except (jsonschema.ValidationError, jsonschema.SchemaError):
+        return None
+    return content
+
+
 class ElicitationCoordinator:
     def __init__(self) -> None:
         self._lock = threading.RLock()

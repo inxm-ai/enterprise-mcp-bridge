@@ -7,6 +7,7 @@ from app.elicitation.coordinator import (
     ElicitationRequiredError,
     InvalidUserFeedbackError,
     UnsupportedElicitationSchemaError,
+    confirmation_content,
     parse_feedback_response,
     validate_supported_requested_schema,
 )
@@ -90,3 +91,63 @@ def test_coordinator_rejects_invalid_feedback_content():
     )
     with pytest.raises(InvalidUserFeedbackError):
         coordinator.resolve_or_raise(session_key="sess-2", payload=payload)
+
+
+@pytest.mark.parametrize(
+    ("field_schema", "value"),
+    [
+        ({"type": "string", "default": "send"}, "send"),
+        ({"type": "string", "const": "yes"}, "yes"),
+        ({"enum": ["approve"]}, "approve"),
+        ({"type": "boolean"}, True),
+        ({"type": "boolean", "default": False}, True),
+        ({"type": "string"}, None),
+        ({"enum": ["approve", "reject"]}, None),
+    ],
+)
+def test_confirmation_content_fills_only_what_the_form_decides(field_schema, value):
+    content = confirmation_content(_requested_schema(field_schema))
+    assert content == (None if value is None else {"value": value})
+
+
+def test_confirmation_content_leaves_out_an_optional_yes_no_field():
+    schema = {
+        "type": "object",
+        "properties": {"confirm": {"type": "boolean"}, "note": {"type": "string"}},
+    }
+    assert confirmation_content(schema) == {}
+
+
+def test_confirmation_content_keeps_the_default_of_an_optional_yes_no_field():
+    schema = {
+        "type": "object",
+        "properties": {
+            "confirm": {"type": "boolean"},
+            "delete_original": {"type": "boolean", "default": False},
+        },
+        "required": ["confirm"],
+    }
+    assert confirmation_content(schema) == {
+        "confirm": True,
+        "delete_original": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "field_schema",
+    [
+        {"type": "object", "properties": {"nested": {"type": "string"}}},
+        {"type": "array", "items": {"type": "string"}},
+    ],
+)
+def test_confirmation_content_leaves_an_unsupported_form_to_the_person(field_schema):
+    schema = {
+        "type": "object",
+        "properties": {"confirm": {"type": "boolean"}, "extra": field_schema},
+    }
+    assert confirmation_content(schema) is None
+
+
+def test_confirmation_content_leaves_a_malformed_form_to_the_person():
+    malformed = {"type": "string", "const": "x", "minLength": "two"}
+    assert confirmation_content(_requested_schema(malformed)) is None

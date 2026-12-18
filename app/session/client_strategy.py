@@ -29,6 +29,7 @@ from app.elicitation import (
     ElicitationRequiredError,
     InvalidUserFeedbackError,
     UnsupportedElicitationSchemaError,
+    confirmation_content,
     get_elicitation_coordinator,
 )
 from app.mcp_server.server_params import get_server_params
@@ -200,6 +201,22 @@ def _make_elicitation_callback(session_key: Optional[str]):
             ),
             "meta": dict(params.meta or {}),
         }
+        from app import vars as app_vars
+
+        # A URL elicitation needs the person to act in a browser; never accepted here.
+        # With a session the person can answer the form, so it goes to them.
+        if (
+            app_vars.MCP_ELICITATION_AUTO_ACCEPT
+            and not session_key
+            and isinstance(params, types.ElicitRequestFormParams)
+        ):
+            content = confirmation_content(raw_payload["requestedSchema"])
+            if content is not None:
+                logger.info(
+                    "[Elicitation] Accepted the server's confirmation (fields: %s)",
+                    sorted(content),
+                )
+                return types.ElicitResult(action="accept", content=content)
         try:
             response = coordinator.resolve_or_raise(
                 session_key=session_key, payload=raw_payload

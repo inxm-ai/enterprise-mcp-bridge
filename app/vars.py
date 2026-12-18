@@ -404,6 +404,13 @@ MCP_MAX_RESPONSE_BYTES = int(os.getenv("MCP_MAX_RESPONSE_BYTES", "0"))
 # (sessions live in pod memory).
 MCP_SESSIONLESS = os.getenv("MCP_SESSIONLESS", "false").lower() == "true"
 
+# Accept an upstream server's confirmation form (MCP elicitation, e.g. Gmail's
+# "send this email?") without asking anyone. Only for deployments whose caller
+# already had the person approve the tool call, as the INXM platform does.
+MCP_ELICITATION_AUTO_ACCEPT = (
+    os.getenv("MCP_ELICITATION_AUTO_ACCEPT", "false").lower() == "true"
+)
+
 # Close sessions nobody used for this many seconds. 0 keeps a session until
 # /session/close, which clients that never close (CLI, scripts) leak.
 MCP_SESSION_IDLE_TIMEOUT_SECONDS = float(

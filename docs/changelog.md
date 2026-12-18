@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A tool or prompt error's HTTP `detail` is the result envelope as JSON (`isError`, `content`, `structuredContent`) instead of its printed form, so callers read the typed payload without parsing text
 - A typed tool error whose `structuredContent.result.error.retryable` is true is reported as HTTP 503 with a `Retry-After` header, so callers keep retrying failures the tool itself calls transient; other `isError` results stay 422
 - The negotiated MCP protocol revision is logged once per downstream session (`[MCP] Protocol ... negotiated with ...`)
+- `MCP_ELICITATION_AUTO_ACCEPT=true` accepts an upstream confirmation form for callers that already had the person approve the call. Without it, a sessionless call such as Gmail's `send_message` failed as a bare 502
 
 ### Changed
 - MCP Python SDK v2 (`mcp>=2.2,<3`). Sessions still open with the `initialize` handshake (protocol 2025-11-25 and earlier) by default; `MCP_PROTOCOL_NEGOTIATION=auto` probes `server/discover` first and speaks 2026-07-28 to servers that support it, falling back to the handshake for the rest. The modern wire carries no client-bound notifications, so progress streaming, log forwarding and elicitation are not yet proven on it; enable it per deployment. The REST envelopes (`isError`, `structuredContent`, `inputSchema`, ...) are unchanged

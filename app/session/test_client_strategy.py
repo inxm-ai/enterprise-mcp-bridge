@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 import app.session.client_strategy as client_strategy
+import app.vars as bridge_vars
 from mcp import StdioServerParameters, types
 
 
@@ -986,3 +987,74 @@ def test_an_unavailable_token_service_is_503_never_a_shared_credential(monkeypat
         )
     assert raised.value.status_code == 503
     assert raised.value.headers["Retry-After"]
+
+
+def _form(schema: dict) -> types.ElicitRequestFormParams:
+    return types.ElicitRequestFormParams(
+        message="Send this email?", requested_schema=schema
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_accept_answers_a_confirmation_form(monkeypatch):
+    monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", True)
+    callback = client_strategy._make_elicitation_callback(None)
+
+    result = await callback(
+        None,
+        _form(
+            {
+                "type": "object",
+                "properties": {"confirm": {"type": "boolean"}},
+                "required": ["confirm"],
+            }
+        ),
+    )
+
+    assert result.action == "accept"
+    assert result.content == {"confirm": True}
+
+
+@pytest.mark.asyncio
+async def test_auto_accept_still_asks_a_real_question(monkeypatch):
+    monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", True)
+    callback = client_strategy._make_elicitation_callback(None)
+
+    with pytest.raises(client_strategy.ElicitationRequiredError):
+        await callback(
+            None,
+            _form(
+                {
+                    "type": "object",
+                    "properties": {"recipient": {"type": "string"}},
+                    "required": ["recipient"],
+                }
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_auto_accept_leaves_a_session_call_to_the_person(monkeypatch):
+    monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", True)
+    callback = client_strategy._make_elicitation_callback("sess-auto-accept")
+
+    with pytest.raises(client_strategy.ElicitationRequiredError):
+        await callback(
+            None,
+            _form(
+                {
+                    "type": "object",
+                    "properties": {"confirm": {"type": "boolean"}},
+                    "required": ["confirm"],
+                }
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_without_auto_accept_a_confirmation_needs_the_person(monkeypatch):
+    monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", False)
+    callback = client_strategy._make_elicitation_callback(None)
+
+    with pytest.raises(client_strategy.ElicitationRequiredError):
+        await callback(None, _form({"type": "object", "properties": {}}))
