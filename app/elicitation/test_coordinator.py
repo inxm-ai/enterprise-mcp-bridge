@@ -7,6 +7,7 @@ from app.elicitation.coordinator import (
     ElicitationRequiredError,
     InvalidUserFeedbackError,
     UnsupportedElicitationSchemaError,
+    confirmation_content,
     parse_feedback_response,
     validate_supported_requested_schema,
 )
@@ -90,3 +91,28 @@ def test_coordinator_rejects_invalid_feedback_content():
     )
     with pytest.raises(InvalidUserFeedbackError):
         coordinator.resolve_or_raise(session_key="sess-2", payload=payload)
+
+
+@pytest.mark.parametrize(
+    ("field_schema", "value"),
+    [
+        ({"type": "string", "default": "send"}, "send"),
+        ({"type": "string", "const": "yes"}, "yes"),
+        ({"enum": ["approve"]}, "approve"),
+        ({"type": "boolean"}, True),
+        ({"type": "boolean", "default": False}, True),
+        ({"type": "string"}, None),
+        ({"enum": ["approve", "reject"]}, None),
+    ],
+)
+def test_confirmation_content_fills_only_what_the_form_decides(field_schema, value):
+    content = confirmation_content(_requested_schema(field_schema))
+    assert content == (None if value is None else {"value": value})
+
+
+def test_confirmation_content_answers_an_optional_yes_no_field():
+    schema = {
+        "type": "object",
+        "properties": {"confirm": {"type": "boolean"}, "note": {"type": "string"}},
+    }
+    assert confirmation_content(schema) == {"confirm": True}

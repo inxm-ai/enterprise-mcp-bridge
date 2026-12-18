@@ -801,6 +801,18 @@ OAUTH_ENABLE_TOKEN_EXCHANGE=true
 
 ### Session Management
 
+#### MCP_ELICITATION_AUTO_ACCEPT
+
+Accept an upstream server's confirmation form (MCP form elicitation, such as Gmail's confirmation before `send_message`, `reply` or `forward`) without asking anyone. Set it only when the caller already has the person approve every tool call that changes something, as the INXM platform does. A form is accepted only when its required fields are yes/no booleans or already carry their value (`const`, `default`, a one-value `enum`). A yes/no field is always answered yes. Any other form, and every URL elicitation, still goes back to the caller.
+
+- **Type:** Boolean
+- **Default:** `false`
+- **Required:** No
+
+```bash
+MCP_ELICITATION_AUTO_ACCEPT=true
+```
+
 #### SESSION_MANAGER_TYPE
 
 Type of session manager to use.
