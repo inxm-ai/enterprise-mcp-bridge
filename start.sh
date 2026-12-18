@@ -62,4 +62,8 @@ if [ -n "$MCP_RUN_ON_START_INHERIT_ENVIRONMENT" ]; then
 fi
 
 APP_PORT="${PORT:-8000}"
-uvicorn app.server:app --host 0.0.0.0 --port "$APP_PORT"
+# Callers pass the person's access token in a header, which can be tens of KB
+# for people in many groups. h11 allows only 16 KiB of an unfinished request.
+H11_MAX_INCOMPLETE_EVENT_SIZE="${H11_MAX_INCOMPLETE_EVENT_SIZE:-131072}"
+uvicorn app.server:app --host 0.0.0.0 --port "$APP_PORT" \
+  --h11-max-incomplete-event-size "$H11_MAX_INCOMPLETE_EVENT_SIZE"
