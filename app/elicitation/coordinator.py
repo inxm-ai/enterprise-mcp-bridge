@@ -355,11 +355,17 @@ def parse_feedback_response(
 def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The content that accepts a confirmation form, or None for a real question.
 
-    A yes/no `boolean` is answered yes, whatever its default; a field whose
-    value the form already holds (`const`, `default`, a one-value `enum`) gets
-    that value. A required field of any other kind asks for input the platform
-    does not have.
+    A required yes/no `boolean` is answered yes; an optional one keeps its
+    `default`, so an extra choice the server left off is never switched on. A
+    field whose value the form already holds (`const`, `default`, a one-value
+    `enum`) gets that value. A required field of any other kind asks for input
+    the platform does not have. A form outside the supported schema subset, or
+    a malformed one, is a question for the person too.
     """
+    try:
+        validate_supported_requested_schema(requested_schema)
+    except UnsupportedElicitationSchemaError:
+        return None
     properties = _ensure_dict(requested_schema.get("properties"))
     required = requested_schema.get("required") or []
     content: dict[str, Any] = {}
@@ -369,7 +375,10 @@ def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str,
         if "const" in field:
             content[name] = field["const"]
         elif field.get("type") == "boolean":
-            content[name] = True
+            if name not in required and "default" in field:
+                content[name] = field["default"]
+            else:
+                content[name] = True
         elif "default" in field:
             content[name] = field["default"]
         elif isinstance(enum_values, list) and len(enum_values) == 1:
@@ -378,7 +387,7 @@ def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str,
             return None
     try:
         jsonschema.validate(content, requested_schema)
-    except jsonschema.ValidationError:
+    except (jsonschema.ValidationError, jsonschema.SchemaError):
         return None
     return content
 

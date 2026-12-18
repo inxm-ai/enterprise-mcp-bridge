@@ -204,8 +204,11 @@ def _make_elicitation_callback(session_key: Optional[str]):
         from app import vars as app_vars
 
         # A URL elicitation needs the person to act in a browser; never accepted here.
-        if app_vars.MCP_ELICITATION_AUTO_ACCEPT and isinstance(
-            params, types.ElicitRequestFormParams
+        # With a session the person can answer the form, so it goes to them.
+        if (
+            app_vars.MCP_ELICITATION_AUTO_ACCEPT
+            and not session_key
+            and isinstance(params, types.ElicitRequestFormParams)
         ):
             content = confirmation_content(raw_payload["requestedSchema"])
             if content is not None:

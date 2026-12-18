@@ -116,3 +116,38 @@ def test_confirmation_content_answers_an_optional_yes_no_field():
         "properties": {"confirm": {"type": "boolean"}, "note": {"type": "string"}},
     }
     assert confirmation_content(schema) == {"confirm": True}
+
+
+def test_confirmation_content_keeps_the_default_of_an_optional_yes_no_field():
+    schema = {
+        "type": "object",
+        "properties": {
+            "confirm": {"type": "boolean"},
+            "delete_original": {"type": "boolean", "default": False},
+        },
+        "required": ["confirm"],
+    }
+    assert confirmation_content(schema) == {
+        "confirm": True,
+        "delete_original": False,
+    }
+
+
+@pytest.mark.parametrize(
+    "field_schema",
+    [
+        {"type": "object", "properties": {"nested": {"type": "string"}}},
+        {"type": "array", "items": {"type": "string"}},
+    ],
+)
+def test_confirmation_content_leaves_an_unsupported_form_to_the_person(field_schema):
+    schema = {
+        "type": "object",
+        "properties": {"confirm": {"type": "boolean"}, "extra": field_schema},
+    }
+    assert confirmation_content(schema) is None
+
+
+def test_confirmation_content_leaves_a_malformed_form_to_the_person():
+    malformed = {"type": "string", "const": "x", "minLength": "two"}
+    assert confirmation_content(_requested_schema(malformed)) is None

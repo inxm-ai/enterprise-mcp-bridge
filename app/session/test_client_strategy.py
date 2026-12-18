@@ -1034,6 +1034,24 @@ async def test_auto_accept_still_asks_a_real_question(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_auto_accept_leaves_a_session_call_to_the_person(monkeypatch):
+    monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", True)
+    callback = client_strategy._make_elicitation_callback("sess-auto-accept")
+
+    with pytest.raises(client_strategy.ElicitationRequiredError):
+        await callback(
+            None,
+            _form(
+                {
+                    "type": "object",
+                    "properties": {"confirm": {"type": "boolean"}},
+                    "required": ["confirm"],
+                }
+            ),
+        )
+
+
+@pytest.mark.asyncio
 async def test_without_auto_accept_a_confirmation_needs_the_person(monkeypatch):
     monkeypatch.setattr(bridge_vars, "MCP_ELICITATION_AUTO_ACCEPT", False)
     callback = client_strategy._make_elicitation_callback(None)
