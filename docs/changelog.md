@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MCP_ELICITATION_AUTO_ACCEPT=true` accepts an upstream confirmation form for callers that already had the person approve the call. Without it, a sessionless call such as Gmail's `send_message` failed as a bare 502
 
 ### Changed
+- MCP protocol errors from an upstream server are no longer answered 502 for every code but two: resource not found is 404, method not found 501, URL elicitation required 409, missing required client capability 422, and the bridge's own request timeout 504. Unknown codes and internal errors stay 502, invalid request and invalid params stay 400
 - MCP Python SDK v2 (`mcp>=2.2,<3`). Sessions still open with the `initialize` handshake (protocol 2025-11-25 and earlier) by default; `MCP_PROTOCOL_NEGOTIATION=auto` probes `server/discover` first and speaks 2026-07-28 to servers that support it, falling back to the handshake for the rest. The modern wire carries no client-bound notifications, so progress streaming, log forwarding and elicitation are not yet proven on it; enable it per deployment. The REST envelopes (`isError`, `structuredContent`, `inputSchema`, ...) are unchanged
 - The SSE proxy builds its low-level MCP server from explicit handlers (`_build_proxy_handlers`); a failed proxied tool call is still answered as a tool error, never as a protocol error
 

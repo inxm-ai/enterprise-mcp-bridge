@@ -484,8 +484,22 @@ If capacity stays full, the REST response is 503 with `Retry-After: 5` and
 `X-MCP-Admission: refused`. This marker means no downstream contact occurred.
 An upstream failure preserves its HTTP status and valid Retry-After, with
 sanitized phase, exception type and status metadata. MCP protocol failures
-include their protocol code and map to 502 on REST; -32603 alone is not
-evidence of rate limiting. The original protocol exception remains intact
+include their protocol code (`detail.protocol_code`), and the code selects the
+REST status:
+
+| Protocol code | Status |
+| --- | --- |
+| -32600 invalid request, -32602 invalid params | 400 |
+| -32002 resource not found | 404 |
+| -32601 method not found | 501 |
+| -32042 URL elicitation required | 409 |
+| -32021 missing required client capability | 422 |
+| the bridge's own request timeout (`MCP_TOOL_TIMEOUT_SECONDS`) | 504 |
+| everything else, including -32603 internal error | 502 |
+
+404, 409, 422 and 501 apply to a failed operation only; the same code while the
+connection is being set up is a 502. -32603 alone is not evidence of rate
+limiting. The original protocol exception remains intact
 inside MCP sessions. The bridge does not automatically retry tool calls:
 a failed response does not establish whether a write executed.
 

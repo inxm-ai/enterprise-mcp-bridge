@@ -307,6 +307,20 @@ def test_remote_discovery_and_tool_failures_keep_sanitized_diagnostics(
     assert getattr(mock_session_context, action).await_count == 1
 
 
+def test_tool_call_on_missing_resource_is_not_found(client, mock_session_context):
+    from mcp.shared.exceptions import MCPError
+
+    mock_session_context.call_tool.side_effect = ExceptionGroup(
+        "wrapper", [MCPError(-32002, "canary-secret not found")]
+    )
+    response = client.post(
+        "/tools/test_tool", headers={"x-inxm-mcp-session": "test-session"}, json={}
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["protocol_code"] == -32002
+    assert "canary-secret" not in response.text
+
+
 SLACK_MISSING_SCOPE = (
     "Error executing tool reactions_add: "
     '{"ok": false, "error": "missing_scope", "needed": "reactions:write", '

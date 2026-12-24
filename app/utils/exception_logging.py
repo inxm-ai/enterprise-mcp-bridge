@@ -7,6 +7,14 @@ import re
 from typing import Any
 from contextlib import contextmanager
 
+from mcp_types import (
+    INVALID_PARAMS,
+    INVALID_REQUEST,
+    METHOD_NOT_FOUND,
+    MISSING_REQUIRED_CLIENT_CAPABILITY,
+    URL_ELICITATION_REQUIRED,
+)
+
 CLIENT_ERROR_STATUS_CODE_PATTERN = re.compile(r"\b(4\d{2})\b")
 
 
@@ -51,8 +59,29 @@ def _safe_get_exceptions(exception_group) -> list:
 # Only bounded metadata is safe to send to clients or telemetry. Remote error
 # messages, URLs, bodies and MCP error.data can all contain credentials.
 UPSTREAM_BAD_GATEWAY = 502
+# "Resource not found" up to protocol 2025-11-25; 2026-07-28 retired the code for
+# INVALID_PARAMS and the SDK has no constant for it.
+RESOURCE_NOT_FOUND = -32002
 # JSON-RPC errors caused by the caller's request, not by the upstream server.
-CLIENT_PROTOCOL_ERROR_STATUS = {-32600: 400, -32602: 400}
+CLIENT_PROTOCOL_ERROR_STATUS = {INVALID_REQUEST: 400, INVALID_PARAMS: 400}
+# Refusals of one operation: the upstream is healthy and repeating the same call
+# cannot help. While the connection is still being set up they say nothing about
+# the caller's request, so they stay 502 there.
+OPERATION_REFUSED_STATUS = {
+    # What was asked for does not exist on this server.
+    RESOURCE_NOT_FOUND: 404,
+    # The server does not offer the method. Not a 4xx: the SDK reports an
+    # upstream route that answers HTTP 404 with this code too.
+    METHOD_NOT_FOUND: 501,
+    # The person has to complete a step first, like other elicitations (409).
+    URL_ELICITATION_REQUIRED: 409,
+    # The call cannot be served with what this bridge can do for it.
+    MISSING_REQUIRED_CLIENT_CAPABILITY: 422,
+}
+CONNECTION_SETUP_PHASES = {"transport", "initialization"}
+# Every other code stays 502: a failure of the upstream (internal error, a reply
+# that cannot be parsed), a protocol mismatch between bridge and upstream
+# (header mismatch, unsupported version), or a code with no agreed meaning.
 FAILURE_PHASES = {"transport", "initialization", "discovery", "execution"}
 
 
@@ -79,6 +108,20 @@ def _failure_detail(exception, **metadata):
         "exception_type": type(exception).__name__,
         **metadata,
     }
+
+
+def _mcp_error_status(error, phase: str) -> int:
+    from mcp.shared import exceptions
+
+    # Only the SDK's own timeout: a peer's -32001 has no agreed meaning. SDK
+    # versions without the class report both as a plain MCPError.
+    if isinstance(error, getattr(exceptions, "RequestTimeoutError", ())):
+        return 504
+    if error.code in CLIENT_PROTOCOL_ERROR_STATUS:
+        return CLIENT_PROTOCOL_ERROR_STATUS[error.code]
+    if phase in CONNECTION_SETUP_PHASES:
+        return UPSTREAM_BAD_GATEWAY
+    return OPERATION_REFUSED_STATUS.get(error.code, UPSTREAM_BAD_GATEWAY)
 
 
 def _retry_after(value):
@@ -162,11 +205,10 @@ def find_exception_in_exception_groups(exception: Exception, target_type: Any):
                 headers={"Retry-After": retry_after} if retry_after else None,
             )
         if isinstance(node, MCPError):
+            detail = _failure_detail(node, protocol_code=node.code)
             return HTTPException(
-                status_code=CLIENT_PROTOCOL_ERROR_STATUS.get(
-                    node.code, UPSTREAM_BAD_GATEWAY
-                ),
-                detail=_failure_detail(node, protocol_code=node.code),
+                status_code=_mcp_error_status(node, detail["phase"]),
+                detail=detail,
             )
     if target_type is HTTPException:
         for node in nodes:

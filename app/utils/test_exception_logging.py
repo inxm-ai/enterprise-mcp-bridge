@@ -740,3 +740,65 @@ def test_client_caused_mcp_protocol_errors_are_not_bad_gateway():
         MCPError(-32603, "internal"), HTTPException
     )
     assert found.status_code == 502
+
+
+@pytest.mark.parametrize(
+    "code,status",
+    [
+        (-32700, 502),
+        (-32600, 400),
+        (-32601, 501),
+        (-32602, 400),
+        (-32603, 502),
+        (-32002, 404),
+        (-32042, 409),
+        (-32021, 422),
+        (-32020, 502),
+        (-32022, 502),
+        (-32000, 502),
+        # A peer's -32001 is not the SDK's timeout; unknown codes stay 502.
+        (-32001, 502),
+        (-32800, 502),
+        (0, 502),
+        (12345, 502),
+    ],
+)
+def test_mcp_error_codes_map_to_http_statuses(code, status):
+    from mcp.shared.exceptions import MCPError
+    from app.utils.exception_logging import find_exception_in_exception_groups
+
+    found = find_exception_in_exception_groups(
+        ExceptionGroup("wrapper", [MCPError(code, "secret-canary")]), HTTPException
+    )
+    assert found.status_code == status
+    assert found.detail == {
+        "error": "upstream_failure",
+        "phase": "execution",
+        "exception_type": "MCPError",
+        "protocol_code": code,
+    }
+
+
+@pytest.mark.parametrize("phase", ["transport", "initialization"])
+def test_refusals_while_connecting_stay_bad_gateway(phase):
+    from mcp.shared.exceptions import MCPError
+    from app.utils.exception_logging import (
+        find_exception_in_exception_groups,
+        upstream_phase,
+    )
+
+    error = MCPError(-32601, "Not Found")
+    with pytest.raises(MCPError):
+        with upstream_phase(phase):
+            raise error
+    assert find_exception_in_exception_groups(error, HTTPException).status_code == 502
+
+
+def test_sdk_request_timeout_is_gateway_timeout():
+    from mcp.shared import exceptions
+    from app.utils.exception_logging import find_exception_in_exception_groups
+
+    error = exceptions.RequestTimeoutError(code=-32001, message="timed out")
+    found = find_exception_in_exception_groups(error, HTTPException)
+    assert found.status_code == 504
+    assert found.detail["protocol_code"] == -32001
