@@ -352,6 +352,17 @@ def parse_feedback_response(
     return {"action": "accept", "content": payload}
 
 
+def _is_approval_choice(values: Any) -> bool:
+    return (
+        isinstance(values, list)
+        and bool(values)
+        and all(
+            isinstance(value, str) and value.startswith(("ALLOW_", "DENY_"))
+            for value in values
+        )
+    )
+
+
 def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str, Any]]:
     """The content that accepts a confirmation form, or None for a real question.
 
@@ -359,7 +370,15 @@ def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str,
     `default` or is left out, so an extra choice is never switched on. A
     field whose value the form already holds (`const`, `default`, a one-value
     `enum`) gets that value. A required field of any other kind asks for input
-    the platform does not have. A form outside the supported schema subset, or
+    the platform does not have.
+
+    An approval choice is an `enum` whose every value is an `ALLOW_*` or
+    `DENY_*` decision (e.g. Google's Workspace servers: `ALLOW_ONCE`,
+    `DENY_ONCE` and optional persistent `ALLOW_*_ALWAYS`). It is answered
+    `ALLOW_ONCE`, the approval that lasts for this call only; without that
+    option the choice is the person's, whatever default the form holds.
+
+    A form outside the supported schema subset, or
     a malformed one, is a question for the person too.
     """
     try:
@@ -372,7 +391,11 @@ def confirmation_content(requested_schema: dict[str, Any]) -> Optional[dict[str,
     for name, raw_field in properties.items():
         field = _ensure_dict(raw_field)
         enum_values = field.get("enum")
-        if "const" in field:
+        if _is_approval_choice(enum_values):
+            if "ALLOW_ONCE" not in enum_values:
+                return None
+            content[name] = "ALLOW_ONCE"
+        elif "const" in field:
             content[name] = field["const"]
         elif field.get("type") == "boolean" and name in required:
             content[name] = True

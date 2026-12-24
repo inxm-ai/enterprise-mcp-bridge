@@ -1,5 +1,6 @@
 from .coordinator import (
     ElicitationCoordinator,
+    ElicitationError,
     ElicitationRequiredError,
     InvalidUserFeedbackError,
     UnsupportedElicitationSchemaError,
@@ -11,6 +12,7 @@ from .coordinator import (
 
 __all__ = [
     "ElicitationCoordinator",
+    "ElicitationError",
     "ElicitationRequiredError",
     "InvalidUserFeedbackError",
     "UnsupportedElicitationSchemaError",

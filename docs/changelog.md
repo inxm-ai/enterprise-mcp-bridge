@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SSE proxy builds its low-level MCP server from explicit handlers (`_build_proxy_handlers`); a failed proxied tool call is still answered as a tool error, never as a protocol error
 
 ### Fixed
+- Write tools of Google's hosted Workspace MCP servers (Calendar `create_event`, Gmail `send_message`, ...) failed with HTTP 502: a tool call refused for a missing client capability now moves the session to 2026-07-28, if the server offers it, and is sent again, and the server's `input_required` question is answered through the elicitation path. With `MCP_ELICITATION_AUTO_ACCEPT=true` their approval is answered `ALLOW_ONCE` for sessionless calls
 - `GET /resources/{name}` streamed a binary resource's base64 text; it now streams the decoded bytes with the resource's media type
 
 ## [0.4.2] - 2024-01-15

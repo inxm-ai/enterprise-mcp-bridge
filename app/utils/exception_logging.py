@@ -182,6 +182,23 @@ def find_exception_in_exception_groups(exception: Exception, target_type: Any):
     return None
 
 
+def _log_required_capabilities(log: logging.Logger, exception) -> None:
+    """Log which client capabilities an upstream says it is missing.
+
+    A fixed capability structure; the rest of the error stays unlogged.
+    """
+    from mcp.shared.exceptions import MCPError
+
+    for node in _exception_nodes(exception):
+        data = node.error.data if isinstance(node, MCPError) else None
+        if isinstance(data, dict) and "requiredCapabilities" in data:
+            log.warning(
+                "[RemoteMCP] Upstream requires client capabilities: %s",
+                data["requiredCapabilities"],
+            )
+            return
+
+
 @contextmanager
 def upstream_phase(phase: str):
     """Annotate original errors without changing MCP protocol semantics."""
@@ -214,6 +231,7 @@ def upstream_phase(phase: str):
             metadata.get("protocol_code"),
             metadata.get("error") == "upstream_auth_required",
         )
+        _log_required_capabilities(log, exc)
         if converted and isinstance(converted.detail, dict):
             for key in ("upstream_status", "protocol_code"):
                 if key in converted.detail:

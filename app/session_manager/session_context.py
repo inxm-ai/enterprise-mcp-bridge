@@ -146,7 +146,15 @@ async def _resilient_list_tools(session) -> mcp_types.ListToolsResult:
             "retrying leniently, dropping non-conforming tools: %s",
             exc,
         )
-        raw = await session._dispatcher.send_raw_request("tools/list", {}, {})
+        data: dict[str, Any] = {"method": "tools/list", "params": {}}
+        options: dict[str, Any] = {}
+        # 2026-07-28 wants the protocol and capabilities on every request.
+        stamp = getattr(session, "_stamp", None)
+        if stamp is not None:
+            stamp(data, options)
+        raw = await session._dispatcher.send_raw_request(
+            data["method"], data["params"], options
+        )
         kept: list[mcp_types.Tool] = []
         for raw_tool in raw.get("tools", None) or []:
             try:

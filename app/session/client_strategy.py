@@ -1,3 +1,4 @@
+import functools
 import json
 import logging
 import os
@@ -11,21 +12,26 @@ import anyio
 from fastapi import HTTPException
 from mcp import ClientSession, StdioServerParameters, types
 from mcp.client.auth import OAuthClientProvider, TokenStorage
-from mcp.client.client import negotiate_auto
+from mcp.client.client import negotiate_auto, run_input_required_driver
+from mcp.client.session import ClientRequestContext
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.client.sse import sse_client
 import httpx2
+from mcp_types import MISSING_REQUIRED_CLIENT_CAPABILITY
+from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from mcp.shared._httpx_utils import (
     MCP_DEFAULT_SSE_READ_TIMEOUT,
     MCP_DEFAULT_TIMEOUT,
     create_mcp_http_client,
 )
+from mcp.shared.exceptions import MCPError
 from mcp.shared.auth import OAuthClientMetadata, OAuthToken, OAuthClientInformationFull
 
 from app.admission import child_slot, remote_slot, remote_identity
 from app.utils import mcp_fields
 from app.elicitation import (
+    ElicitationError,
     ElicitationRequiredError,
     InvalidUserFeedbackError,
     UnsupportedElicitationSchemaError,
@@ -49,7 +55,11 @@ from app.oauth.token_exchange import (
     UserLoggedOutException,
 )
 from app.session.upstream_auth import add_auth_challenge_hook, watch_auth_challenges
-from app.utils.exception_logging import log_exception_with_details, upstream_phase
+from app.utils.exception_logging import (
+    find_exception_in_exception_groups,
+    log_exception_with_details,
+    upstream_phase,
+)
 from app.vars import (
     AUTH_PROVIDER,
     KEYCLOAK_PROVIDER_ALIAS,
@@ -118,6 +128,72 @@ async def _log_mcp_notification(
     )
 
 
+def _wrap_call_tool(session) -> None:
+    """Let ``session.call_tool`` reach servers that need 2026-07-28 for a call.
+
+    A handshake-era call refused for a missing client capability moves the
+    session to the revision the server offers (capabilities then travel with
+    every request) and is sent again; a server offering none keeps its error.
+
+    From 2026-07-28 a server does not call the client back: it returns the
+    questions (``input_required``), and the same call is sent again with the
+    answers and its ``requestState``. The questions go to the session's own
+    elicitation callback, so they are answered exactly like a server's
+    elicitation request.
+    """
+    call_tool = session.call_tool
+
+    @functools.wraps(call_tool)
+    async def _call_tool(name, arguments=None, *args, **kwargs):
+        if session.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+            try:
+                return await call_tool(name, arguments, *args, **kwargs)
+            except MCPError as refused:
+                if refused.code != MISSING_REQUIRED_CLIENT_CAPABILITY:
+                    raise
+                await negotiate_auto(session)
+                if session.protocol_version not in MODERN_PROTOCOL_VERSIONS:
+                    raise
+                # The refusal means the call was not executed: sending it again is safe.
+                logger.info(
+                    "[MCP] Protocol %s negotiated after a refused tool call",
+                    session.protocol_version,
+                )
+
+        async def retry(input_responses, request_state):
+            return await call_tool(
+                name,
+                arguments,
+                *args,
+                input_responses=input_responses,
+                request_state=request_state,
+                allow_input_required=True,
+                **kwargs,
+            )
+
+        async def dispatch(key, request):
+            context = ClientRequestContext(
+                session=session, request_id=key, meta=request.params.meta
+            )
+            return await session.dispatch_input_request(context, request)
+
+        result = await retry(None, None)
+        if not isinstance(result, types.InputRequiredResult):
+            return result
+        try:
+            return await run_input_required_driver(
+                result, dispatch=dispatch, retry=retry
+            )
+        except Exception as exc:
+            # The driver asks in a task group; callers expect the bare error.
+            failure = find_exception_in_exception_groups(exc, ElicitationError)
+            if failure is not None:
+                raise failure
+            raise
+
+    session.call_tool = _call_tool
+
+
 async def _negotiate(session) -> None:
     """Open the session at the protocol revision MCP_PROTOCOL_NEGOTIATION selects.
 
@@ -131,6 +207,8 @@ async def _negotiate(session) -> None:
         await negotiate_auto(session)
     else:
         await session.initialize()
+    if hasattr(session, "call_tool"):
+        _wrap_call_tool(session)
     server_info = getattr(session, "server_info", None)
     logger.info(
         "[MCP] Protocol %s negotiated with %s",

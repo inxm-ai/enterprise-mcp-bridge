@@ -1058,3 +1058,42 @@ async def test_without_auto_accept_a_confirmation_needs_the_person(monkeypatch):
 
     with pytest.raises(client_strategy.ElicitationRequiredError):
         await callback(None, _form({"type": "object", "properties": {}}))
+
+
+def _approval_form(*choices, **field):
+    return {
+        "type": "object",
+        "required": ["approval_choice"],
+        "properties": {
+            "approval_choice": {"type": "string", "enum": list(choices), **field}
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    "schema, content",
+    [
+        (
+            _approval_form(
+                "ALLOW_ONCE",
+                "ALLOW_AUDIENCE_ALWAYS",
+                "ALLOW_TOOL_ALWAYS",
+                "DENY_ONCE",
+                default="ALLOW_TOOL_ALWAYS",
+            ),
+            {"approval_choice": "ALLOW_ONCE"},
+        ),
+        (
+            _approval_form("ALLOW_ONCE", "DENY_ONCE"),
+            {"approval_choice": "ALLOW_ONCE"},
+        ),
+        (_approval_form("ALLOW_TOOL_ALWAYS", "DENY_ONCE"), None),
+        (_approval_form("ALLOW_TOOL_ALWAYS"), None),
+        (_approval_form("DENY_ONCE"), None),
+        (_approval_form("DENY_ONCE", default="DENY_ONCE"), None),
+        (_approval_form("work", "private"), None),
+        (_approval_form("ALLOW_ONCE", "work"), None),
+    ],
+)
+def test_confirmation_content_allows_an_approval_once_only(schema, content):
+    assert client_strategy.confirmation_content(schema) == content
