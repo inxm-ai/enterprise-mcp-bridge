@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Pages deployment workflow
 - A tool or prompt error's HTTP `detail` is the result envelope as JSON (`isError`, `content`, `structuredContent`) instead of its printed form, so callers read the typed payload without parsing text
 - A typed tool error whose `structuredContent.result.error.retryable` is true is reported as HTTP 503 with a `Retry-After` header, so callers keep retrying failures the tool itself calls transient; other `isError` results stay 422
+- A read-only tool whose error text is a JSON object with `status` 429, 502, 503 or 504 is reported as HTTP 503 with a `Retry-After` header too. Only tools marked read-only (`readOnlyHint` or `READ_ONLY_TOOLS`) qualify; for all others the result stays 422, because a write may have gone through before the error
 - The negotiated MCP protocol revision is logged once per downstream session (`[MCP] Protocol ... negotiated with ...`)
 - `MCP_ELICITATION_AUTO_ACCEPT=true` accepts an upstream confirmation form for callers that already had the person approve the call. Without it, a sessionless call such as Gmail's `send_message` failed as a bare 502
 

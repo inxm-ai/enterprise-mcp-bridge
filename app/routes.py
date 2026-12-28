@@ -44,6 +44,7 @@ from app.utils.mcp_operation import (
     classify_error_result,
     classify_error_text,
     retryable_typed_error,
+    transient_status_error,
     log_sanitized_exception,
     mcp_operation_span,
     safe_arg_keys,
@@ -715,10 +716,12 @@ async def _run_tool(
                 )
                 raise HTTPException(status_code=400, detail=_error_detail(result))
 
-            if retryable_typed_error(result):
-                logger.warning(
-                    f"[Tool-Call] Retryable typed error from tool {tool_name}"
-                )
+            # A transient status is only an observation, not the tool's word that
+            # a retry is safe: a write may have gone through before the error.
+            if retryable_typed_error(result) or (
+                getattr(result, "read_only", False) and transient_status_error(result)
+            ):
+                logger.warning(f"[Tool-Call] Retryable error from tool {tool_name}")
                 raise HTTPException(
                     status_code=HTTP_STATUS_TOOL_RETRYABLE_ERROR,
                     detail=_error_detail(result),

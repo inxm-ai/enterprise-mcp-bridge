@@ -688,6 +688,10 @@ whatever the upstream server sent. Use it for upstream servers that do not
 annotate their reads. Clients may run a read-only tool without asking for
 approval, so list only tools that change nothing.
 
+The bridge also reports a read-only tool's temporary errors as a retryable HTTP
+503 instead of 422. A tool that can be called but is not listed by its server
+(an old name kept as an alias, for example) can only be marked here.
+
 - **Type:** String (comma-separated glob patterns)
 - **Default:** None (annotations are passed through unchanged)
 - **Required:** No
