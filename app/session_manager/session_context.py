@@ -31,12 +31,14 @@ from app.oauth.user_info import (
 )
 from app.oauth.connection_policy import enforce_connection_policy
 from app.utils import mask_token
+from app.utils.effect_tools import dry_run_effect
 from app.utils.mcp_operation import (
     build_trace_meta,
     downstream_call_kwargs,
     encoded_result_size,
 )
 from app.vars import (
+    EFFECT_TOOLS,
     MCP_MAP_HEADER_TO_INPUT,
     TOOL_OUTPUT_SCHEMAS,
     MCP_BASE_PATH,
@@ -49,6 +51,7 @@ from app.isolation import PRIVATE_DIR
 from app.multi_server import (
     current_base_path,
     current_command,
+    current_effect_tools,
     current_forward_access_token,
     current_tool_output_schemas,
     current_remote_url,
@@ -309,6 +312,24 @@ def with_read_only_hint(name: str, annotations: Any) -> Any:
     else:
         base = {}
     return {**base, "readOnlyHint": True, "destructiveHint": False}
+
+
+def marked_read_only(tools: Any, name: str) -> bool:
+    """Whether tool `name` is explicitly marked read-only, by its server or READ_ONLY_TOOLS.
+
+    A tool the server does not list has no annotations, so only READ_ONLY_TOOLS
+    can mark it. EFFECT_TOOLS wins over both.
+    """
+    tool = next((t for t in _to_tool_list(tools) if get_tool_name(t) == name), None)
+    annotations = mcp_fields.read(tool, "annotations", "annotations")
+    return (
+        dry_run_effect(
+            name,
+            {"annotations": with_read_only_hint(name, annotations)},
+            current_effect_tools(EFFECT_TOOLS),
+        )
+        is False
+    )
 
 
 def tool_output_schema(tool: Any, name: str) -> Any:
@@ -767,7 +788,10 @@ async def mcp_session_context(
                             decorated_args,
                             **downstream_call_kwargs(session.call_tool),
                         )
-                        return RunToolsResult(enforce_response_ceiling(result))
+                        return RunToolsResult(
+                            enforce_response_ceiling(result),
+                            read_only=marked_read_only(tools, tool_name),
+                        )
 
                     async def call_tool_with_progress(
                         self,
@@ -1027,7 +1051,10 @@ async def mcp_session_context(
                         session_key=storage_key,
                         payload=result.get("elicitation") or {},
                     )
-            return RunToolsResult(enforce_response_ceiling(result))
+            return RunToolsResult(
+                enforce_response_ceiling(result),
+                read_only=marked_read_only(tools, tool_name),
+            )
 
         async def call_tool_with_progress(
             self,

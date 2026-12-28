@@ -161,11 +161,27 @@ def retryable_typed_error(result: Any) -> bool:
     return isinstance(error, dict) and error.get("retryable") is True
 
 
+# HTTP statuses that say the service behind a tool is busy or away for a moment.
+TRANSIENT_STATUSES = frozenset({429, 502, 503, 504})
+
+
+def transient_status_error(result: Any) -> bool:
+    """Whether a tool's error text is a JSON object with a transient HTTP `status`."""
+    from app.utils import mcp_fields
+
+    try:
+        payload = json.loads(mcp_fields.first_text(result))
+    except (TypeError, ValueError):
+        return False
+    status = payload.get("status") if isinstance(payload, dict) else None
+    return isinstance(status, int) and status in TRANSIENT_STATUSES
+
+
 def classify_error_result(result: Any) -> str:
     """Map a downstream isError result to a bounded error type: its typed payload first, then its text."""
     from app.utils import mcp_fields
 
-    if retryable_typed_error(result):
+    if retryable_typed_error(result) or transient_status_error(result):
         return ERROR_TYPE_DOWNSTREAM_TRANSIENT
     return classify_error_text(mcp_fields.first_text(result))
 

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, PrivateAttr
 from typing import Any, Optional, Dict
 from mcp.server.mcpserver.prompts import base
 
@@ -140,8 +140,10 @@ class RunToolsResult(BaseModel):
     isError: bool
     content: list[RunToolResultContent]
     structuredContent: Optional[Any]
+    # Whether the called tool is marked read-only; for the bridge, never sent.
+    _read_only: bool = PrivateAttr(default=False)
 
-    def __init__(self, result):
+    def __init__(self, result, read_only: bool = False):
         isError = error_finder(result)
         content = content_resolver(result, isError)
         super().__init__(
@@ -149,3 +151,8 @@ class RunToolsResult(BaseModel):
             content=content,
             structuredContent=structured_content(result),
         )
+        self._read_only = read_only
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
