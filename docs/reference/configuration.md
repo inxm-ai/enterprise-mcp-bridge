@@ -721,6 +721,9 @@ the panel shows its progress.
 GENERATED_UI_TOOLS=true
 ```
 
+`create_ui` is annotated read-only, so clients don't ask before it runs: it
+changes nothing on the proxied server. `update_ui` is not.
+
 A UI belongs to the person who created it: only they can change or list it.
 Its address holds a random part, and whoever has the address may open it. They
 see what the server's tools answer *them*, as the page calls the tools through

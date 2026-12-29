@@ -126,6 +126,11 @@ async def test_the_listing_names_a_readable_app_resource(service):
     assert "{{" not in resource.text
 
 
+def test_only_changing_a_ui_needs_the_persons_approval():
+    asks = {t.name for t in ui_tools.ui_tools() if not t.annotations.read_only_hint}
+    assert asks == {ui_tools.UPDATE_TOOL}
+
+
 @pytest.mark.asyncio
 async def test_a_created_ui_builds_in_the_background_and_can_be_opened(service):
     service.generation_pipeline.release.clear()
