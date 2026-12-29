@@ -495,6 +495,19 @@ class DummyDataGenerator:
             payload[tool_name] = observed
         return payload
 
+    def _made_up_answers(
+        self, payload: Dict[str, Any], tool_specs: List[Dict[str, Any]]
+    ) -> List[str]:
+        """Tools whose answer in ``payload`` neither a call nor a schema backs."""
+        observed = self._apply_observed_samples({}, tool_specs)
+        return [
+            spec["name"]
+            for spec in tool_specs
+            if spec.get("name") in payload
+            and spec["name"] not in observed
+            and not spec.get("outputSchema")
+        ]
+
     def _build_schema_hints(self, tool_specs: List[Dict[str, Any]]) -> Dict[str, Any]:
         hints: Dict[str, Any] = {}
         for spec in tool_specs:
@@ -763,4 +776,11 @@ class DummyDataGenerator:
         )
         payload = self._apply_gateway_payload_aliases(payload, gateway_hints)
 
-        return self._convert_to_js_module(payload, schema_hints, gateway_hints)
+        module = self._convert_to_js_module(payload, schema_hints, gateway_hints)
+        made_up = self._made_up_answers(payload, tool_specs)
+        if made_up:
+            module += (
+                f"\n// Made up, as these tools could not be sampled: {', '.join(made_up)}."
+                "\n// They may answer in another shape or in plain text."
+            )
+        return module

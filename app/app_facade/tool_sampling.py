@@ -11,6 +11,7 @@ import contextlib
 import copy
 import json
 import logging
+import re
 from datetime import datetime, timezone
 from typing import (
     Any,
@@ -75,6 +76,9 @@ _DUMMY_DATA_ERROR_RECOVERY_SCHEMA = {
     "required": ["recoverable", "reason", "retry_arguments"],
     "additionalProperties": False,
 }
+_ISO_DATE = re.compile(
+    r"\d{4}-\d{2}-\d{2}([t ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(z|[+-]\d{2}:?\d{2})?)?"
+)
 _SAMPLE_ARGUMENT_MAX_DEPTH = 8
 _ERROR_CONTEXT_TRUNCATION_MARKER = "...[truncated]"
 _ERROR_CONTEXT_MAX_TRIM_ATTEMPTS = 8
@@ -237,6 +241,7 @@ class ToolSampler:
                         "Every identifier, name, path, query, location, or other string "
                         "must be copied from the task prompt or from an input-schema "
                         "const, default, example, or enum. Never invent resources. "
+                        "Only dates may be chosen freely, as YYYY-MM-DD. "
                         "Return an empty object when required values are unavailable."
                     ),
                 ),
@@ -346,7 +351,8 @@ class ToolSampler:
                     return False
             if isinstance(value, str):
                 candidate = value.strip().casefold()
-                if not candidate:
+                # A date names no resource, so a made-up one is safe to ask for.
+                if not candidate or _ISO_DATE.fullmatch(candidate):
                     return True
                 return candidate in prompt_text or candidate in schema_literals
             if isinstance(value, dict):

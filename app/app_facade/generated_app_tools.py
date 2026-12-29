@@ -73,7 +73,8 @@ PAGE_RESOURCE_DOMAINS = [
 
 PANEL_NOTE = (
     "The page is shown in a panel inside a chat, 320 to 900 px wide: make it "
-    "responsive, let its content decide its height, and support both light and "
+    "responsive, let its content decide its height, never let it get wider than "
+    "the panel (wide content scrolls inside its own box), and support light and "
     "dark color schemes."
 )
 

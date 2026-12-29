@@ -247,6 +247,31 @@ async def test_generate_dummy_data_success(dummy_data_generator, mock_tgi_servic
 
 
 @pytest.mark.asyncio
+async def test_only_answers_nobody_saw_are_marked_as_made_up(
+    dummy_data_generator, mock_tgi_service
+):
+    response = MagicMock()
+    response.choices = [MagicMock()]
+    response.choices[0].message.content = json.dumps(
+        {"seen": "x", "declared": "x", "guessed": "x"}
+    )
+    mock_tgi_service.llm_client.non_stream_completion.return_value = response
+
+    module = await dummy_data_generator.generate_dummy_data(
+        prompt="p",
+        tool_specs=[
+            {"name": "seen", "sampleStructuredContent": {"a": 1}},
+            {"name": "declared", "outputSchema": {"type": "string"}},
+            {"name": "guessed"},
+        ],
+    )
+
+    note = module[module.rindex("dummyDataGatewayHints") :]
+    assert "guessed" in note
+    assert "seen" not in note and "declared" not in note
+
+
+@pytest.mark.asyncio
 async def test_generate_dummy_data_no_tools(dummy_data_generator):
     result = await dummy_data_generator.generate_dummy_data(
         prompt="test", tool_specs=[]
