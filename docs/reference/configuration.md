@@ -701,6 +701,32 @@ The bridge also reports a read-only tool's temporary errors as a retryable HTTP
 READ_ONLY_TOOLS="get_*,search_traces"
 ```
 
+### Generated UI tools
+
+#### GENERATED_UI_TOOLS
+
+Adds tools with which an agent builds a UI on the proxied server's tools:
+`create_ui`, `update_ui`, `open_ui`, `list_uis` and `ui_status`. The UI is an
+MCP App (`io.modelcontextprotocol/ui`): clients that support the extension show
+it beside the tool's result. A build runs in the background for a few minutes;
+the panel shows its progress.
+
+- **Type:** Boolean
+- **Default:** `false`
+- **Required:** No
+- **Requires:** `GENERATED_WEB_PATH` (a folder that outlives the container and
+  is shared by all replicas), `TGI_URL`, and callers with an access token
+
+```bash
+GENERATED_UI_TOOLS=true
+```
+
+A UI belongs to the person who created it: only they can change or list it.
+Its address holds a random part, and whoever has the address may open it. They
+see what the server's tools answer *them*, as the page calls the tools through
+their client. While building, tools are called with sample arguments: only
+those that are clearly read-only run, the others are simulated.
+
 ### Trace query overlay
 
 #### TRACE_QUERY_URL

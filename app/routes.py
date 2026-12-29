@@ -308,6 +308,63 @@ async def list_resources(
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+class ReadResourceBody(BaseModel):
+    uri: str
+
+
+@router.post("/resources/read")
+async def read_resource(
+    body: ReadResourceBody,
+    request: Request,
+    access_token: Optional[str] = Depends(get_access_token),
+    x_inxm_mcp_session_header: Optional[str] = Header(None, alias=SESSION_FIELD_NAME),
+    x_inxm_mcp_session_cookie: Optional[str] = Cookie(None, alias=SESSION_FIELD_NAME),
+    group: Optional[str] = Query(
+        None, description="Group name for sessionless group-specific data access"
+    ),
+):
+    """A resource by URI, as the protocol answers it: contents with their ``_meta``.
+
+    Unlike the lookup by name, it also reads resources the server does not
+    list, as MCP Apps servers may leave their ``ui://`` resources out.
+    """
+    try:
+        x_inxm_mcp_session = session_id(
+            try_get_session_id(x_inxm_mcp_session_header, x_inxm_mcp_session_cookie),
+            access_token,
+        )
+        with mcp_operation_span(
+            method=MCP_METHOD_RESOURCES_READ,
+            transport=TRANSPORT_REST,
+            session_value=x_inxm_mcp_session,
+            access_token=access_token,
+            group=group,
+        ) as op:
+            async with mcp_session_context(
+                sessions,
+                x_inxm_mcp_session,
+                access_token,
+                group,
+                _extract_request_headers(request),
+            ) as session:
+                result = await session.read_resource(body.uri)
+            op.record_success(result)
+            return JSONResponse(mcp_fields.dump(result, mode="json", exclude_none=True))
+    except HTTPException as e:
+        raise e
+    except UserLoggedOutException as e:
+        logger.warning(f"[Resources] Unauthorized access: {str(e)}")
+        raise _unauthorized(e)
+    except ResponseTooLargeError as e:
+        raise HTTPException(status_code=HTTP_STATUS_TOOL_EXECUTION_ERROR, detail=str(e))
+    except Exception as e:
+        log_sanitized_exception(logger, "[Resources]", e)
+        child_http_exception = find_exception_in_exception_groups(e, HTTPException)
+        if child_http_exception:
+            raise child_http_exception
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
 @router.get("/resources/{resource_name}")
 async def get_resource_details(
     resource_name: str,

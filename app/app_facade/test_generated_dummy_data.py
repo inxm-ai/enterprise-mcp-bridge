@@ -133,7 +133,17 @@ def test_compact_dummy_object_limits_property_count(dummy_data_generator):
 
     compacted = dummy_data_generator._compact_dummy_value_for_context(value)
 
-    assert len(compacted) == 20
+    assert len(compacted) < len(value)
+
+
+def test_compact_keeps_every_field_of_an_ordinary_wide_answer(dummy_data_generator):
+    """A weather answer's 22nd field was its forecast: cut, the page showed none."""
+    value = {f"field_{index}": index for index in range(21)}
+    value["forecast"] = [{"time": "2026-12-29T00:00"}]
+
+    compacted = dummy_data_generator._compact_dummy_value_for_context(value)
+
+    assert compacted["forecast"] == value["forecast"]
 
 
 def test_convert_to_js_module_includes_gateway_hints_export(dummy_data_generator):
@@ -172,11 +182,11 @@ def test_apply_gateway_payload_aliases_duplicates_full_tool_path_key(
     assert aliased["/api/mcp-atlassian-server/tools/search"] == {"items": [1, 2]}
 
 
-def test_convert_to_js_module_skips_gateway_hints_export_when_empty(
+def test_convert_to_js_module_exports_empty_gateway_hints(
     dummy_data_generator,
 ):
     js = dummy_data_generator._convert_to_js_module({"tool1": {"foo": "bar"}}, {})
-    assert "dummyDataGatewayHints" not in js
+    assert "export const dummyDataGatewayHints = {};" in js
 
 
 def test_schema_derivation_response_schema_is_strict_subset():

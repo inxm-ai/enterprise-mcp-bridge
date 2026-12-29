@@ -1,4 +1,10 @@
-from pydantic import BaseModel, PrivateAttr
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 from typing import Any, Optional, Dict
 from mcp.server.mcpserver.prompts import base
 
@@ -142,14 +148,31 @@ class RunToolsResult(BaseModel):
     structuredContent: Optional[Any]
     # Whether the called tool is marked read-only; for the bridge, never sent.
     _read_only: bool = PrivateAttr(default=False)
+    # What the tool says to the client and not to the model.
+    meta: Optional[dict[str, Any]] = Field(default=None, serialization_alias="_meta")
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_meta(self, handler: SerializerFunctionWrapHandler) -> dict:
+        fields = handler(self)
+        return (
+            fields
+            if self.meta
+            else {
+                key: value
+                for key, value in fields.items()
+                if key not in ("meta", "_meta")
+            }
+        )
 
     def __init__(self, result, read_only: bool = False):
         isError = error_finder(result)
         content = content_resolver(result, isError)
+        meta = read(result, "meta", "_meta")
         super().__init__(
             isError=isError,
             content=content,
             structuredContent=structured_content(result),
+            meta=meta if isinstance(meta, dict) else None,
         )
         self._read_only = read_only
 

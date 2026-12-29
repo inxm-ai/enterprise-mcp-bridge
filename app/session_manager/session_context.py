@@ -291,6 +291,7 @@ def _cache_signature() -> dict:
         "map_header_to_input": app_vars.per_server_header_map(MCP_MAP_HEADER_TO_INPUT),
         "tool_output_schemas": current_tool_output_schemas(TOOL_OUTPUT_SCHEMAS),
         "read_only_tools": READ_ONLY_TOOLS,
+        "generated_ui_tools": app_vars.generated_ui_tools_enabled(),
         "server": current_command(os.environ.get("MCP_SERVER_COMMAND", ""))
         or current_remote_url(os.environ.get("MCP_REMOTE_SERVER", "")),
     }
@@ -969,11 +970,19 @@ async def mcp_session_context(
                         )
                         return enforce_response_ceiling(RunPromptResult(result))
 
+                from app.app_facade.generated_app_tools import (
+                    with_generated_ui_tools,
+                )
                 from app.session_manager.trace_query_tools import (
                     with_trace_query_tools,
                 )
 
-                yield with_trace_query_tools(SessionDelegate())
+                yield with_generated_ui_tools(
+                    with_trace_query_tools(SessionDelegate()),
+                    access_token,
+                    group,
+                    incoming_headers,
+                )
         except ValueError as exc:
             logger.error(f"[MCP] Failed to create session: {exc}")
             raise HTTPException(status_code=400, detail=str(exc))
@@ -1244,10 +1253,16 @@ async def mcp_session_context(
                 RunPromptResult(await call_prompt(request, prompt_name, args))
             )
 
+    from app.app_facade.generated_app_tools import with_generated_ui_tools
     from app.session_manager.trace_query_tools import with_trace_query_tools
 
     try:
-        yield with_trace_query_tools(TaskDelegate())
+        yield with_generated_ui_tools(
+            with_trace_query_tools(TaskDelegate()),
+            access_token,
+            group,
+            incoming_headers,
+        )
     finally:
         # No-op: persistent session remains managed elsewhere
         pass

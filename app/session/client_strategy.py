@@ -30,6 +30,7 @@ from mcp.shared.auth import OAuthClientMetadata, OAuthToken, OAuthClientInformat
 
 from app.admission import child_slot, remote_slot, remote_identity
 from app.utils import mcp_fields
+from app.utils.mcp_apps import CLIENT_EXTENSIONS
 from app.elicitation import (
     ElicitationError,
     ElicitationRequiredError,
@@ -356,6 +357,7 @@ class LocalMCPClientStrategy(MCPClientStrategy):
                         read,
                         write,
                         logging_callback=_log_mcp_notification,
+                        extensions=CLIENT_EXTENSIONS,
                         elicitation_callback=_make_elicitation_callback(
                             self.session_key
                         ),
@@ -781,6 +783,7 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
                     read,
                     write,
                     logging_callback=_log_mcp_notification,
+                    extensions=CLIENT_EXTENSIONS,
                     elicitation_callback=_make_elicitation_callback(self.session_key),
                 )
             )
