@@ -159,7 +159,10 @@ def ui_tools() -> list[types.Tool]:
                 },
             },
             ["prompt", "title"],
-            read_only=False,
+            # Clients ask before a tool that is not read-only. This one changes
+            # nothing of the server's: it adds a page only the person who asked
+            # for it knows of, so asking them again would be one time too many.
+            read_only=True,
             shows_ui=True,
             # A page must not start builds: each one costs minutes of a model.
             visibility=["model"],
