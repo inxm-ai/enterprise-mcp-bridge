@@ -13,7 +13,9 @@ logger = logging.getLogger("uvicorn.error")
 
 MAX_DUMMY_ARRAY_ELEMENTS = 2
 MAX_DUMMY_STRING_LENGTH = 200
-MAX_DUMMY_OBJECT_PROPERTIES = 20
+# A field cut here is one the generated page cannot know about, so this only
+# bounds objects used as maps, not a tool's ordinary answer.
+MAX_DUMMY_OBJECT_PROPERTIES = 60
 
 DUMMY_DATA_SYSTEM_PROMPT = (
     "You are an expert software engineer generating realistic test data. "
@@ -302,14 +304,13 @@ class DummyDataGenerator:
         """
         json_str = json.dumps(data, indent=2, ensure_ascii=False)
         hints_str = json.dumps(schema_hints or {}, indent=2, ensure_ascii=False)
-        module = (
+        # Always all three: generated tests import each of them by name.
+        gateway_str = json.dumps(gateway_hints or {}, indent=2, ensure_ascii=False)
+        return (
             f"export const dummyData = {json_str};\n"
-            f"export const dummyDataSchemaHints = {hints_str};"
+            f"export const dummyDataSchemaHints = {hints_str};\n"
+            f"export const dummyDataGatewayHints = {gateway_str};"
         )
-        if gateway_hints:
-            gateway_str = json.dumps(gateway_hints, indent=2, ensure_ascii=False)
-            module += f"\nexport const dummyDataGatewayHints = {gateway_str};"
-        return module
 
     def _infer_schema_from_sample(
         self,

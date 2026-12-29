@@ -307,6 +307,8 @@ MCP_REMOTE_ADMISSION_IDLE_SECONDS = float(
 # group-gated paginated span overlay only. Validated here so a bad template
 # fails startup, not the first request.
 TRACE_QUERY_URL = trace_query_url(os.getenv("TRACE_QUERY_URL", ""))
+# Offers agents create_ui and its companions (app/app_facade/generated_app_tools.py).
+GENERATED_UI_TOOLS = os.getenv("GENERATED_UI_TOOLS", "false")
 MCP_REMOTE_SCOPE = os.getenv("MCP_REMOTE_SCOPE", "")
 MCP_REMOTE_REDIRECT_URI = os.getenv(
     "MCP_REMOTE_REDIRECT_URI", "https://localhost/unused-callback"
@@ -465,6 +467,11 @@ def per_server_int(name: str, default: int) -> int:
 def per_server_str(name: str, default: str) -> str:
     raw = current_setting(name)
     return default if raw is None else raw
+
+
+def generated_ui_tools_enabled() -> bool:
+    raw = per_server_str("GENERATED_UI_TOOLS", GENERATED_UI_TOOLS)
+    return raw.strip().lower() == "true"
 
 
 def per_server_list(name: str, default: list) -> list:

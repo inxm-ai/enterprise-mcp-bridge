@@ -203,6 +203,7 @@ def _build_proxy_handlers(
     access_token: Optional[str],
     incoming_headers: Optional[dict[str, str]],
     session_key: Optional[str],
+    group: Optional[str] = None,
 ) -> dict[str, Callable[..., Awaitable[Any]]]:
     """The proxy's request handlers, keyed by the ``Server`` keyword each one wires into.
 
@@ -210,9 +211,12 @@ def _build_proxy_handlers(
     passes the dict straight to ``Server``. Kept apart so a test can call one.
     """
     coordinator = get_elicitation_coordinator()
+    from app.app_facade.generated_app_tools import with_generated_ui_tools
     from app.session_manager.trace_query_tools import with_trace_query_tools
 
-    downstream = with_trace_query_tools(downstream)
+    downstream = with_generated_ui_tools(
+        with_trace_query_tools(downstream), access_token, group, incoming_headers
+    )
 
     async def still_allowed(listing: bool = False) -> None:
         # The SSE stream outlives the check made when it opened, and
@@ -392,10 +396,11 @@ def _build_proxy_server(
     access_token: Optional[str],
     incoming_headers: Optional[dict[str, str]],
     session_key: Optional[str],
+    group: Optional[str] = None,
 ) -> Server:
     """Create an MCP Server whose handlers proxy to *downstream*."""
     handlers = _build_proxy_handlers(
-        downstream, access_token, incoming_headers, session_key
+        downstream, access_token, incoming_headers, session_key, group
     )
     return Server(SERVICE_NAME, **handlers)
 
@@ -466,7 +471,11 @@ class _SSEConnectionApp:
                     session_key=session_key,
                 ) as downstream:
                     proxy = _build_proxy_server(
-                        downstream, access_token, incoming_headers, session_key
+                        downstream,
+                        access_token,
+                        incoming_headers,
+                        session_key,
+                        group,
                     )
                     await proxy.run(
                         read_stream,

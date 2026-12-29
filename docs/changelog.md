@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `GENERATED_UI_TOOLS=true` gives agents `create_ui`, `update_ui`, `open_ui`, `list_uis` and `ui_status`: they build a UI on the server's tools and return it as an MCP App
+- MCP Apps passthrough: downstream servers are told that the client can show UIs (`io.modelcontextprotocol/ui`), a tool result's `_meta` is kept in the REST answer, and `POST /resources/read` (`{"uri": ...}`) reads a resource by URI with its `_meta`, listed or not
 - Comprehensive documentation site using Docsify
 - Diataxis-based documentation structure (Tutorials, How-To, Reference, Explanation)
 - GitHub Pages deployment workflow
@@ -23,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The SSE proxy builds its low-level MCP server from explicit handlers (`_build_proxy_handlers`); a failed proxied tool call is still answered as a tool error, never as a protocol error
 
 ### Fixed
+- Generated UIs missed data beyond the 20th field of a tool's answer, as the sample they are built from was cut there
+- The first test run of every UI generated for an ordinary server failed on a missing `dummyDataGatewayHints` export
 - Write tools of Google's hosted Workspace MCP servers (Calendar `create_event`, Gmail `send_message`, ...) failed with HTTP 502: a tool call refused for a missing client capability now moves the session to 2026-07-28, if the server offers it, and is sent again, and the server's `input_required` question is answered through the elicitation path. With `MCP_ELICITATION_AUTO_ACCEPT=true` their approval is answered `ALLOW_ONCE` for sessionless calls
 - `GET /resources/{name}` streamed a binary resource's base64 text; it now streams the decoded bytes with the resource's media type
 

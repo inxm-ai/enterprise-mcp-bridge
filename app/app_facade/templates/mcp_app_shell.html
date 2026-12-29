@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generated UI</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; padding: 20px; font: 14px/1.5 var(--font-sans, system-ui, sans-serif); }
+  #build { display: flex; gap: 12px; align-items: center; }
+  #spinner { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-top-color: transparent; animation: spin 1s linear infinite; }
+  #detail { opacity: .7; }
+  .failed #spinner { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #spinner { animation: none; } }
+</style>
+</head>
+<body>
+<div id="build" role="status"><div id="spinner"></div><div><div id="headline">Loading…</div><div id="detail"></div></div></div>
+<script>
+// The View side of MCP Apps (io.modelcontextprotocol/ui) for generated pages.
+// It shows the build, then writes the finished page into this same document,
+// so the page keeps this script's connection to the host.
+(() => {
+  const PROTOCOL_VERSION = '2026-01-26';
+  const PENDING = new Map();
+  let nextId = 1;
+  let shownUi = null;
+  let lastHeight = 0;
+
+  const send = (message) => window.parent.postMessage({ jsonrpc: '2.0', ...message }, '*');
+  const notify = (method, params = {}) => send({ method, params });
+  const request = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    PENDING.set(id, { resolve, reject });
+    send({ id, method, params });
+  });
+  const callTool = (name, args) => request('tools/call', { name, arguments: args || {} });
+  const textOf = (result) => (result?.content || [])
+    .map((item) => (typeof item?.text === 'string' ? item.text : ''))
+    .filter(Boolean).join('\n');
+
+  const applyContext = (context) => {
+    if (context?.theme) {
+      document.documentElement.style.colorScheme = context.theme;
+      document.documentElement.dataset.theme = context.theme;
+    }
+    for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
+      if (value) document.documentElement.style.setProperty(name, value);
+    }
+  };
+  let hostContext = {};
+
+  const onMessage = (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message.jsonrpc !== '2.0') return;
+    if (message.id !== undefined && !message.method) {
+      const pending = PENDING.get(message.id);
+      PENDING.delete(message.id);
+      if (!pending) return;
+      if (message.error) pending.reject(new Error(message.error.message || 'The host refused the request'));
+      else pending.resolve(message.result);
+      return;
+    }
+    if (message.id !== undefined) {
+      if (message.method === 'ping' || message.method === 'ui/resource-teardown') send({ id: message.id, result: {} });
+      else send({ id: message.id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    if (message.method === 'ui/notifications/tool-result') show(message.params);
+    if (message.method === 'ui/notifications/tool-cancelled') fail('Cancelled');
+    if (message.method === 'ui/notifications/host-context-changed') {
+      hostContext = { ...hostContext, ...message.params };
+      applyContext(hostContext);
+    }
+  };
+
+  const reportSize = () => {
+    const root = document.documentElement;
+    const previous = root.style.height;
+    root.style.height = 'max-content';
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    root.style.height = previous;
+    if (!height || height === lastHeight) return;
+    lastHeight = height;
+    notify('ui/notifications/size-changed', { width: Math.ceil(window.innerWidth), height });
+  };
+  const observeSize = () => {
+    new ResizeObserver(() => requestAnimationFrame(reportSize)).observe(document.body || document.documentElement);
+    reportSize();
+  };
+
+  const status = (headline, detail) => {
+    const head = document.getElementById('headline');
+    if (!head) return;
+    head.textContent = headline;
+    document.getElementById('detail').textContent = detail || '';
+  };
+  const fail = (detail) => {
+    document.getElementById('build')?.classList.add('failed');
+    status('This UI could not be shown', detail);
+  };
+
+  // Generated pages call their server's REST routes. Here those requests go
+  // over the host, which decides what the page may do as the person viewing it.
+  const nativeFetch = window.fetch.bind(window);
+  const jsonResponse = (body, code) => new Response(JSON.stringify(body), {
+    status: code, headers: { 'Content-Type': 'application/json' },
+  });
+  window.fetch = async (input, init = {}) => {
+    const url = String(input?.url || input);
+    const tool = url.match(/\/tools\/([^/?#]+)$/);
+    const completion = /\/chat\/completions$/.test(url);
+    if (!tool && !completion) return nativeFetch(input, init);
+    const body = init.body ? JSON.parse(init.body) : {};
+    try {
+      if (completion) {
+        const result = await callTool('{{EXTRACT_TOOL}}', {
+          messages: body.messages, response_format: body.response_format,
+        });
+        if (result?.isError) return jsonResponse({ error: textOf(result) }, 502);
+        const chunk = { choices: [{ delta: { content: textOf(result) } }] };
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+          status: 200, headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      const result = await callTool(decodeURIComponent(tool[1]), body);
+      return jsonResponse(result, result?.isError ? 422 : 200);
+    } catch (error) {
+      return jsonResponse({ error: error.message }, 403);
+    }
+  };
+
+  // A sandboxed document may have no storage; pages get one that lasts as long as the view.
+  for (const name of ['localStorage', 'sessionStorage']) {
+    try { void window[name]; } catch (_err) {
+      const values = new Map();
+      Object.defineProperty(window, name, { configurable: true, value: {
+        get length() { return values.size; },
+        key: (index) => [...values.keys()][index] ?? null,
+        getItem: (key) => (values.has(String(key)) ? values.get(String(key)) : null),
+        setItem: (key, value) => { values.set(String(key), String(value)); },
+        removeItem: (key) => { values.delete(String(key)); },
+        clear: () => values.clear(),
+      } });
+    }
+  }
+
+  const loadPage = async (ui) => {
+    const result = await request('resources/read', { uri: ui });
+    const page = result?.contents?.[0]?.text;
+    if (!page) throw new Error('The page is empty');
+    // Rewriting the document drops its listeners, not this script's state.
+    document.open();
+    window.addEventListener('message', onMessage);
+    document.addEventListener('DOMContentLoaded', observeSize);
+    document.write(page);
+    document.close();
+    applyContext(hostContext);
+  };
+
+  const show = async (toolResult) => {
+    let state = toolResult?.structuredContent;
+    if (toolResult?.isError || !state?.ui) {
+      fail(textOf(toolResult));
+      return;
+    }
+    if (shownUi === state.ui) return;
+    shownUi = state.ui;
+    try {
+      while (state.status === 'building') {
+        status(`Building “${state.title}”`, state.progress);
+        const next = await callTool('{{STATUS_TOOL}}', { ui: state.ui, after: state.revision });
+        if (next?.isError || !next?.structuredContent) throw new Error(textOf(next) || 'The build status is unavailable');
+        state = next.structuredContent;
+      }
+      if (state.status === 'failed') { fail(state.progress); return; }
+      status(`Opening “${state.title}”`);
+      await loadPage(state.ui);
+    } catch (error) {
+      fail(error.message);
+    }
+  };
+
+  window.addEventListener('message', onMessage);
+  observeSize();
+  request('ui/initialize', {
+    protocolVersion: PROTOCOL_VERSION,
+    appInfo: { name: 'generated-ui', version: '1.0.0' },
+    appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+  }).then((result) => {
+    hostContext = result?.hostContext || {};
+    applyContext(hostContext);
+    notify('ui/notifications/initialized');
+  }, (error) => fail(error.message));
+})();
+</script>
+</body>
+</html>
