@@ -38,6 +38,7 @@ from app.tgi.models import ChatCompletionRequest
 from app.tgi.tool_dry_run.tool_response import get_tool_dry_run_response
 from app.utils.effect_tools import classify_effect
 from app.utils.mcp_apps import APP_MIME_TYPE
+from app.utils.mcp_operation import log_sanitized_exception
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -571,7 +572,7 @@ class GeneratedUIDelegate:
         except asyncio.CancelledError:
             raise
         except Exception as error:
-            logger.exception("[GeneratedUI] Building %s failed", name)
+            log_sanitized_exception(logger, "[GeneratedUI] Build failed.", error)
             detail = getattr(error, "detail", None)
             outcome = {
                 "status": FAILED,
