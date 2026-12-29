@@ -84,6 +84,26 @@ _DUMMY_DATA_TEST_USAGE_GUIDANCE = (
     "assert against transformed fixture values."
 )
 
+# How much of the dummy data module the model is shown.
+_DUMMY_DATA_MESSAGE_CHARS = 40_000
+
+
+def _dummy_data_message(
+    allowed_tools: Optional[List[Dict[str, Any]]], dummy_data: Optional[str]
+) -> str:
+    """The fixtures, with their content: a tool's definition does not say what
+    it answers, and a page written without knowing reads fields that don't exist."""
+    names = [t["function"]["name"] for t in (allowed_tools or [])]
+    return (
+        f"{_DUMMY_DATA_TEST_USAGE_GUIDANCE} "
+        f"Tools: {names}\n\n"
+        "dummy_data.js shows how each tool answers (long lists and texts are "
+        "shortened). Read the fields by these names, and prefer tools whose "
+        "answer is not marked as made up:\n"
+        f"{(dummy_data or '')[:_DUMMY_DATA_MESSAGE_CHARS]}"
+    )
+
+
 _PHASE1_CONTRACT_MESSAGE = (
     "PHASE 1 CONTRACT (STRICT): Return ONLY a JSON object for logic generation "
     "with keys: components_script (required), test_script (required), "
@@ -529,10 +549,7 @@ class GenerationPipeline:
             messages.append(
                 Message(
                     role=MessageRole.USER,
-                    content=(
-                        f"{_DUMMY_DATA_TEST_USAGE_GUIDANCE} "
-                        f"Tools: {[t['function']['name'] for t in (allowed_tools or [])]}"
-                    ),
+                    content=_dummy_data_message(allowed_tools, dummy_data),
                 )
             )
             messages.append(
@@ -936,10 +953,7 @@ class GenerationPipeline:
         messages.append(
             Message(
                 role=MessageRole.USER,
-                content=(
-                    f"{_DUMMY_DATA_TEST_USAGE_GUIDANCE} "
-                    f"Tools: {[t['function']['name'] for t in (allowed_tools or [])]}"
-                ),
+                content=_dummy_data_message(allowed_tools, dummy_data),
             )
         )
 

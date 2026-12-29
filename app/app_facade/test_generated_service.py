@@ -214,6 +214,21 @@ async def test_generate_dummy_data_does_not_call_tool_with_invented_resource():
     assert "sampleStructuredContent" not in kwargs["tool_specs"][0]
 
 
+def test_a_chosen_date_may_be_sampled_but_not_an_invented_name():
+    service = GeneratedUIService(
+        storage=GeneratedUIStorage(os.getcwd()), tgi_service=DummyTGIService()
+    )
+
+    def grounded(**args):
+        return service.tool_sampler._sample_args_are_grounded(
+            sample_args=args, input_schema={}, prompt="Weather for Berlin"
+        )
+
+    assert grounded(city="Berlin", start="2026-12-29", end="2026-12-31T10:00:00Z")
+    assert not grounded(city="Paris", start="2026-12-29")
+    assert not grounded(start="2026-12-29 report.pdf")
+
+
 def test_sampling_error_context_is_bounded():
     storage = GeneratedUIStorage(os.getcwd())
     service = GeneratedUIService(storage=storage, tgi_service=DummyTGIService())
