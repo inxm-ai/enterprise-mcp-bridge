@@ -1081,7 +1081,10 @@ async def test_phase1_ignores_describe_tool_args_without_required_scripts():
             self.accumulated_tool_calls = accumulated_tool_calls
             self.finish_reason = "stop" if is_done else None
 
-    async def mock_stream(*_args, **_kwargs):
+    requests = []
+
+    async def mock_stream(request, *_args, **_kwargs):
+        requests.append(request)
         tool_calls = {
             0: {
                 "name": "describe_tool",
@@ -1142,3 +1145,5 @@ async def test_phase1_ignores_describe_tool_args_without_required_scripts():
     assert result_payload["success"] is False
     assert "no_content_generated" in (result_payload.get("reason") or "")
     assert run_tests_called is False
+    # The tools are shown, and the model is told not to call them.
+    assert requests[0].tools and requests[0].tool_choice == "none"

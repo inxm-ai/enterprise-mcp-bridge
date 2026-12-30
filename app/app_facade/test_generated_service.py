@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import types
 import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -1022,12 +1023,12 @@ def test_filter_relevant_tools_simple():
     selected = service._filter_relevant_tools(tools, "")
     assert selected == tools
 
-    # Long prompt should prioritize tools; ensure describe_tool is present
+    # Long prompt should prioritize tools
     sel2 = service._filter_relevant_tools(
         tools * 5, "I need to list users and fetch accounts"
     )
     names = [t.get("function", {}).get("name") for t in sel2]
-    assert "describe_tool" in names or len(sel2) >= 1
+    assert names[0] == "list_users"
 
 
 def test_extract_body_and_wrap_snippet():
@@ -2563,6 +2564,24 @@ def test_select_tools_no_available(monkeypatch):
     service.tgi_service.tool_service = TS()
     res = asyncio.run(service._select_tools(None, [], ""))
     assert res is None
+
+
+def test_select_tools_leaves_out_the_agent_helpers(monkeypatch):
+    storage = GeneratedUIStorage(os.getcwd())
+    tgi = DummyTGIService()
+    service = GeneratedUIService(storage=storage, tgi_service=tgi)
+
+    async def tools(_session, **_kwargs):
+        return [
+            {"function": {"name": name}}
+            for name in ("get_weather", "describe_tool", "select-from-tool-response")
+        ]
+
+    monkeypatch.setattr(
+        tgi, "tool_service", types.SimpleNamespace(get_all_mcp_tools=tools)
+    )
+    selected = asyncio.run(service._select_tools(None, [], ""))
+    assert [tool["function"]["name"] for tool in selected] == ["get_weather"]
 
 
 def test_select_tools_requested_no_match(monkeypatch):

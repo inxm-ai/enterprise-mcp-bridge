@@ -331,7 +331,7 @@ async def test_generate_dummy_data_rejects_ambiguous_extra_json_data(
 
 
 @pytest.mark.asyncio
-async def test_generate_dummy_data_derives_schema_and_uses_observed_sample(
+async def test_a_tool_with_a_real_answer_gets_no_made_up_one(
     dummy_data_generator, mock_tgi_service
 ):
     tool_specs = [
@@ -342,34 +342,6 @@ async def test_generate_dummy_data_derives_schema_and_uses_observed_sample(
         }
     ]
 
-    schema_response = MagicMock()
-    schema_response.choices = [MagicMock()]
-    schema_response.choices[0].message.content = json.dumps(
-        {
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "city": {"type": "string"},
-                    "temperature_c": {"type": "number"},
-                },
-                "required": ["city", "temperature_c"],
-                "additionalProperties": True,
-            }
-        }
-    )
-
-    dummy_response = MagicMock()
-    dummy_response.choices = [MagicMock()]
-    dummy_response.choices[0].message.content = json.dumps(
-        {"weather": {"structuredContent": {"city": "Wrong"}}}
-    )
-
-    # Schema derivation now uses fast genson inference (no LLM call), so only
-    # the dummy-data generation request consumes an LLM call.
-    mock_tgi_service.llm_client.non_stream_completion.side_effect = [
-        dummy_response,
-    ]
-
     result = await dummy_data_generator.generate_dummy_data(
         prompt="Weather UI", tool_specs=tool_specs
     )
@@ -377,11 +349,8 @@ async def test_generate_dummy_data_derives_schema_and_uses_observed_sample(
     assert '"city": "Berlin"' in result
     assert '"temperature_c": 8.2' in result
 
-    generation_request = (
-        mock_tgi_service.llm_client.non_stream_completion.call_args_list[0][0][0]
-    )
-    schema = generation_request.response_format["json_schema"]["schema"]
-    assert schema["properties"]["weather"]["properties"]["city"]["type"] == "string"
+    # Nothing to make up: the real answer is used.
+    mock_tgi_service.llm_client.non_stream_completion.assert_not_called()
 
 
 @pytest.mark.asyncio

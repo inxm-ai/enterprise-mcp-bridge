@@ -960,6 +960,7 @@ class GenerationPipeline:
         chat_request = ChatCompletionRequest(
             messages=messages,
             tools=allowed_tools if allowed_tools else None,
+            tool_choice="none",  # shown to the model, not run here
             stream=True,
             response_format=_generation_response_format(),
             extra_headers=UI_MODEL_HEADERS,
