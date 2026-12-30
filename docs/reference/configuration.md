@@ -352,6 +352,15 @@ Both support per-server `settings` overrides. Slot files use
 `MCP_ADMISSION_DIR` in a separate namespace from local child admission.
 See [remote admission behavior](../how-to/remote-mcp-servers.md#bound-concurrent-remote-sessions).
 
+### SSE sessions and several pods
+
+An SSE session lives in the memory of the pod that opened it, so its
+`POST /sse/messages` must reach that pod. A bridge sends a random
+`X-MCP-Session-Affinity` id, the same on all requests of one SSE session, to its
+remote `/sse` server; a load balancer in front of several pods should hash it
+(NGINX: `hash $http_x_mcp_session_affinity consistent`). Requests without the
+header then all reach one pod.
+
 ### Remote MCP Server
 
 #### MCP_REMOTE_SERVER

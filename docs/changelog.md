@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MCP_ELICITATION_AUTO_ACCEPT=true` accepts an upstream confirmation form for callers that already had the person approve the call. Without it, a sessionless call such as Gmail's `send_message` failed as a bare 502
 
 - `MCP_TOOLS_CACHE_TTL_SECONDS` answers `GET /tools` of a local server from a cached list instead of starting the server for each listing (default off)
+- Each SSE session to a remote server sends its own random `X-MCP-Session-Affinity` id on all its requests, so a load balancer in front of several pods can keep a session on one pod
 
 ### Changed
 - MCP protocol errors from an upstream server are no longer answered 502 for every code but two: resource not found is 404, method not found 501, URL elicitation required 409, missing required client capability 422, and the bridge's own request timeout 504. Unknown codes and internal errors stay 502, invalid request and invalid params stay 400
