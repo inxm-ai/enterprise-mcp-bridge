@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import threading
+import uuid
 from abc import ABC, abstractmethod
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import AsyncIterator, Optional
@@ -79,6 +80,9 @@ from app.vars import (
 )
 
 logger = logging.getLogger("uvicorn.error")
+
+# A random id per SSE session, the same on its GET and all its POSTs.
+SESSION_AFFINITY_HEADER = "X-MCP-Session-Affinity"
 
 # Providers that self-fetch a fresh, short-lived bearer token ambiently from
 # the host platform, independent of any end-user/caller identity.
@@ -754,10 +758,15 @@ class RemoteMCPClientStrategy(MCPClientStrategy):
                     logger.info(
                         "[RemoteMCP] Using SSE-only client (detected /sse endpoint)"
                     )
+                    # An SSE session lives in one pod of the server: a load
+                    # balancer can hash this to keep its requests together.
                     read, write = await stack.enter_async_context(
                         sse_client(
                             self.url,
-                            headers=headers,
+                            headers={
+                                **(headers or {}),
+                                SESSION_AFFINITY_HEADER: uuid.uuid4().hex,
+                            },
                             httpx_client_factory=(
                                 _proxied_client_factory(self.proxy)
                                 if self.proxy

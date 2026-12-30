@@ -927,6 +927,29 @@ async def test_remote_strategy_sends_sse_traffic_through_its_proxy(monkeypatch):
     assert captured["proxied"], "the SSE client must be built with the proxy"
 
 
+@pytest.mark.asyncio
+async def test_each_sse_session_carries_its_own_affinity_id(monkeypatch):
+    sent = []
+
+    @asynccontextmanager
+    async def fake_sse_client(_url, headers=None, **_kw):
+        sent.append(headers[client_strategy.SESSION_AFFINITY_HEADER])
+        yield object(), object()
+
+    monkeypatch.setattr(client_strategy, "sse_client", fake_sse_client)
+    monkeypatch.setattr(client_strategy, "ClientSession", DummyClientSession)
+    strategy = client_strategy.RemoteMCPClientStrategy(
+        "https://remote.invalid/sse",
+        access_token=None,
+        requested_group=None,
+        anon=True,
+    )
+    for _ in range(2):
+        async with strategy.session():
+            pass
+    assert len(set(sent)) == 2
+
+
 def test_a_proxy_from_settings_from_is_validated(monkeypatch):
     from app import multi_server
 
