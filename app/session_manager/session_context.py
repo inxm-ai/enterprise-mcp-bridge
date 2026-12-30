@@ -4,6 +4,7 @@ import json
 import logging
 import asyncio
 from fastapi import HTTPException
+from fastapi.encoders import jsonable_encoder
 from typing import Optional, Dict, Awaitable, Callable, Any
 import os
 import time
@@ -549,7 +550,8 @@ def _write_tools_cache(tools: list[dict[str, Any]]) -> bool:
         tmp_path = cache_file_path.with_name(cache_file_path.name + ".tmp")
         payload = {
             "__meta__": {"version": CACHE_VERSION, "signature": _cache_signature()},
-            "tools": tools,
+            # Annotations are model objects: written as the response writes them.
+            "tools": jsonable_encoder(tools),
         }
         with tmp_path.open("w") as tmp_file:
             json.dump(payload, tmp_file)

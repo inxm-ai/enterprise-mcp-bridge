@@ -68,6 +68,7 @@ from app.multi_server import (
     session_cookie_name,
     session_storage_key,
 )
+from app.session_manager.trace_query_tools import with_trace_query_tools
 from app.session_manager.session_context import (
     cached_mapped_tools,
     close_idle_sessions,
@@ -137,6 +138,7 @@ from .tgi.tool_dry_run.tool_response import (
     dry_run_tool_result,
     resolve_dry_run_effect_call,
 )
+from .app_facade.generated_app_tools import with_generated_ui_tools
 from .app_facade.route import router as app_facade_router
 from app.well_known.oauth_metadata import router as oauth_metadata_router
 from app.sse.routes import router as sse_router
@@ -244,7 +246,10 @@ async def healthz_child():
         # of the trace store (the HTTP span is excluded in server.py).
         with untraced():
             async with mcp_session(anon=True) as session:
-                tools = await session.list_tools()
+                # The bridge's own tools too: this list may answer `GET /tools`.
+                tools = await with_generated_ui_tools(
+                    with_trace_query_tools(session), None
+                ).list_tools()
     except Exception as e:
         log_exception_with_details(logger, "[Healthz-Child]", e)
         raise HTTPException(
