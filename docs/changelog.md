@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- `GENERATED_UI_TOOLS=true` gives agents `create_ui`, `update_ui`, `open_ui`, `list_uis` and `ui_status`: they build a UI on the server's tools and return it as an MCP App
+- `GENERATED_UI_TOOLS=true` gives agents `create_ui`, `update_ui`, `copy_ui`, `open_ui`, `list_uis` and `ui_status`: they build a UI on the server's tools and return it as an MCP App
 - MCP Apps passthrough: downstream servers are told that the client can show UIs (`io.modelcontextprotocol/ui`), a tool result's `_meta` is kept in the REST answer, and `POST /resources/read` (`{"uri": ...}`) reads a resource by URI with its `_meta`, listed or not
 - Comprehensive documentation site using Docsify
 - Diataxis-based documentation structure (Tutorials, How-To, Reference, Explanation)

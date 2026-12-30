@@ -9,6 +9,7 @@ from mcp import types
 
 from app.app_facade import generated_app_tools as ui_tools
 from app.app_facade import route
+from app.app_facade.generated_service import GeneratedUIService
 from app.app_facade.generated_storage import GeneratedUIStorage
 from app.utils.mcp_apps import APP_MIME_TYPE
 
@@ -179,6 +180,58 @@ async def test_others_can_open_a_shared_ui_but_not_change_or_list_it(service):
     assert changed.is_error
     listed = await other.call_tool("list_uis", {})
     assert listed.structured_content == {"uis": []}
+
+
+@pytest.mark.asyncio
+async def test_a_copy_belongs_to_whoever_made_it_and_leaves_the_original(service):
+    ada, bob = as_user("ada"), as_user("bob")
+    original = (await create(ada))["ui"]
+    await finish_builds()
+    copied = await bob.call_tool("copy_ui", {"ui": original})
+    copy = copied.structured_content
+    assert (copy["title"], copy["status"]) == ("Weather", "ready")
+    assert copy["ui"] != original
+    assert (await bob.read_resource(copy["ui"])).contents[0].text == PAGE
+
+    changed = await bob.call_tool("update_ui", {"ui": copy["ui"], "prompt": "Wind"})
+    assert not changed.is_error
+    await finish_builds()
+    uis = {
+        user: (await delegate.call_tool("list_uis", {})).structured_content["uis"]
+        for user, delegate in (("ada", ada), ("bob", bob))
+    }
+    assert [ui["ui"] for ui in uis["bob"]] == [copy["ui"]]
+    assert [(ui["ui"], ui["revision"]) for ui in uis["ada"]] == [(original, 3)]
+
+
+@pytest.mark.asyncio
+async def test_a_copy_does_not_hand_over_what_the_owner_asked_for(service):
+    original = (await create(as_user("ada")))["ui"]
+    await finish_builds()
+    store = as_user("bob")._store()
+    server = store.ui_id
+    scope, name = store.parse(original)
+    record = service.storage.read(scope, server, name)
+    record["metadata"] = {"history": [{"prompt": "private words"}]}
+    record["current"]["metadata"] = {"requirements": "private words"}
+    service.storage.write(scope, server, name, record)
+
+    copy = await as_user("bob").call_tool("copy_ui", {"ui": original})
+    scope, name = store.parse(copy.structured_content["ui"])
+    copied = service.storage.read(scope, server, name)
+    assert "private words" not in json.dumps(copied)
+    # The real service opens and changes only what names its own place.
+    GeneratedUIService._assert_scope_consistency(None, copied, scope, name)
+
+
+@pytest.mark.asyncio
+async def test_an_unfinished_ui_cannot_be_copied(service):
+    service.generation_pipeline.release.clear()
+    state = await create(as_user("ada"))
+    refused = await as_user("bob").call_tool("copy_ui", {"ui": state["ui"]})
+    assert refused.is_error
+    service.generation_pipeline.release.set()
+    await finish_builds()
 
 
 @pytest.mark.asyncio
