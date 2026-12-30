@@ -200,6 +200,33 @@ def _collect_payload_diagnostics(
     }
 
 
+def _pair_tool_messages(messages: List[Message]) -> List[Message]:
+    """Keep only tool calls that have an answer, and answers that have a call.
+
+    Providers reject a history with one but not the other (400).
+    """
+    answered = {
+        message.tool_call_id
+        for message in messages
+        if _message_role_value(message) == MessageRole.TOOL.value
+    }
+    called = set()
+    paired: List[Message] = []
+    for message in messages:
+        if _message_role_value(message) == MessageRole.TOOL.value:
+            if message.tool_call_id in called:
+                paired.append(message)
+            continue
+        if message.tool_calls:
+            calls = [call for call in message.tool_calls if call.id in answered]
+            called.update(call.id for call in calls)
+            if not calls and not _message_content_text(message).strip():
+                continue
+            message = message.model_copy(update={"tool_calls": calls or None})
+        paired.append(message)
+    return paired
+
+
 def _cap_fix_messages_for_request(
     messages: List[Message],
     *,
@@ -251,6 +278,10 @@ def _cap_fix_messages_for_request(
             drop_index = 1 if has_system_prefix and len(capped) > 1 else 0
         capped.pop(drop_index)
         dropped_messages += 1
+
+    paired = _pair_tool_messages(capped)
+    dropped_messages += len(capped) - len(paired)
+    capped = paired
 
     stats = {
         "original_messages": len(messages),
@@ -2577,7 +2608,6 @@ async def run_tool_driven_test_fix(
                 continue
             no_tool_call_attempts = 0
 
-            tool_results = []
             all_tests_passed = False
             has_modification_tools = False
             mutation_since_last_test = False
@@ -2631,13 +2661,13 @@ async def run_tool_driven_test_fix(
                         "Use an allowed tool and continue."
                     )
                     logger.warning("[iterative_test_fix] %s", disallowed)
-                    tool_results.append(
-                        {
-                            "tool_call_id": tool_call.id,
-                            "role": "tool",
-                            "name": tool_name,
-                            "content": disallowed,
-                        }
+                    fix_messages.append(
+                        Message(
+                            role=MessageRole.TOOL,
+                            content=disallowed,
+                            tool_call_id=tool_call.id,
+                            name=tool_name,
+                        )
                     )
                     continue
                 try:
@@ -2700,13 +2730,14 @@ async def run_tool_driven_test_fix(
                         result.content,
                     )
 
-                tool_results.append(
-                    {
-                        "tool_call_id": tool_call.id,
-                        "role": "tool",
-                        "name": tool_name,
-                        "content": result.content,
-                    }
+                # Before anything below saves or returns the history.
+                fix_messages.append(
+                    Message(
+                        role=MessageRole.TOOL,
+                        content=result.content,
+                        tool_call_id=tool_call.id,
+                        name=tool_name,
+                    )
                 )
 
                 if tool_name == "run_tests":
@@ -2984,16 +3015,6 @@ async def run_tool_driven_test_fix(
                             ),
                         )
                     )
-
-            for tool_result in tool_results:
-                fix_messages.append(
-                    Message(
-                        role=MessageRole.TOOL,
-                        content=tool_result["content"],
-                        tool_call_id=tool_result["tool_call_id"],
-                        name=tool_result["name"],
-                    )
-                )
 
             if should_require_mutation_for_streak:
                 allowed_mutation = (
