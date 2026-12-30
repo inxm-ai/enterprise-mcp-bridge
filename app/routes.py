@@ -69,8 +69,13 @@ from app.multi_server import (
     session_storage_key,
 )
 from app.session_manager.session_context import (
+    cached_mapped_tools,
     close_idle_sessions,
+    preflight_caller,
     ResponseTooLargeError,
+    store_tool_listing,
+    tool_listing_cacheable,
+    tools_cache_ttl_seconds,
     ToolPolicyDeniedError,
     map_tools,
 )
@@ -260,6 +265,8 @@ async def healthz_child():
             status_code=503,
             detail="child MCP server returned a malformed tools list",
         )
+    # A new pod then answers its first tool listing without another start.
+    store_tool_listing(tools)
     return {"status": "ok", "tools": tool_count}
 
 
@@ -534,22 +541,32 @@ async def list_tools(
             group=group,
             start_message=f"[Tools] Listing tools. Session: {x_inxm_mcp_session}, Group: {group}",
         ):
-            async with mcp_session_context(
-                sessions,
-                x_inxm_mcp_session,
-                access_token,
-                group,
-                incoming_headers,
-                listing=True,
-            ) as session:
-                tools = await session.list_tools()
-                # Map tools for client response (apply header mapping and pruning)
-                result = map_tools(tools)
-                logger.debug(
-                    "[Tools] Tools listed. Session: %s",
-                    token_fingerprint(x_inxm_mcp_session),
+
+            async def fetch_tools():
+                async with mcp_session_context(
+                    sessions,
+                    x_inxm_mcp_session,
+                    access_token,
+                    group,
+                    incoming_headers,
+                    listing=True,
+                ) as session:
+                    return await session.list_tools()
+
+            if tool_listing_cacheable(x_inxm_mcp_session, group, incoming_headers):
+                # A cached list skips the session context, not its caller gates.
+                await preflight_caller(access_token, listing=True)
+                result = await cached_mapped_tools(
+                    fetch_tools, tools_cache_ttl_seconds()
                 )
-                return result
+            else:
+                # Map tools for client response (apply header mapping and pruning)
+                result = map_tools(await fetch_tools())
+            logger.debug(
+                "[Tools] Tools listed. Session: %s",
+                token_fingerprint(x_inxm_mcp_session),
+            )
+            return result
     except HTTPException as e:
         raise e
     except UserLoggedOutException as e:

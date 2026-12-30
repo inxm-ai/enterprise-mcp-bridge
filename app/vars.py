@@ -419,6 +419,10 @@ MCP_SESSION_IDLE_TIMEOUT_SECONDS = float(
     os.getenv("MCP_SESSION_IDLE_TIMEOUT_SECONDS", "0")
 )
 
+# Answer `GET /tools` of a local server from a cached list for this many
+# seconds instead of starting the server for each listing. 0 never does.
+MCP_TOOLS_CACHE_TTL_SECONDS = float(os.getenv("MCP_TOOLS_CACHE_TTL_SECONDS", "0"))
+
 MCP_PROTOCOL_NEGOTIATION = (
     os.getenv("MCP_PROTOCOL_NEGOTIATION", "legacy").strip().lower()
 )

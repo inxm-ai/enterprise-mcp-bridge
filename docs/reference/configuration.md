@@ -207,6 +207,18 @@ carries `details: {"status": 503, "retry_after": "5", "admission": "refused"}`.
 `/session/start` returns only once the session's server is up, so a refused
 start is answered with the `503` itself.
 
+#### MCP_TOOLS_CACHE_TTL_SECONDS
+
+Answer a plain sessionless `GET /tools` of a local stdio server from a cached
+list for this many seconds (default `0`, off) instead of starting the server for
+each listing. The startup probe `/healthz/child` fills the cache, so a new pod
+lists its tools without another start. Set it only for a server that offers every
+caller the same tools and whose code doesn't change while the pod runs; then a
+long time such as a week (`604800`) is fine. Caller checks still run on every
+request. Listings with a session, a group or a memory scope, and those of remote
+servers or servers with `OAUTH_ENV`, never use the cache. A per-server `settings`
+entry overrides it.
+
 Session state, SSE transport state, tool filtering, and tool-cache files are
 isolated by server. Overlapping base paths are supported; the most specific
 matching base path selects the server context. In sessionless mode,

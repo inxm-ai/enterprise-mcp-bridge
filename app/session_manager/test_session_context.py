@@ -424,13 +424,13 @@ async def test_cached_mapped_tools_reads_and_writes(monkeypatch, tmp_path):
         call_count["count"] += 1
         return tools_namespace
 
-    first = await sc._cached_mapped_tools(fetch)
+    first = await sc.cached_mapped_tools(fetch)
     assert cache_file.exists()
     assert call_count["count"] == 1
     assert first[0]["name"] == "toolA"
 
     tools_namespace.tools[0].description = "updated"
-    second = await sc._cached_mapped_tools(fetch)
+    second = await sc.cached_mapped_tools(fetch)
     assert call_count["count"] == 1  # served from cache, no re-fetch
     assert second == first  # cache contents should be returned
 
@@ -453,7 +453,7 @@ async def test_cached_mapped_tools_skips_when_locked(monkeypatch, tmp_path):
     lock_fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o644)
     fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     try:
-        result = await sc._cached_mapped_tools(fetch)
+        result = await sc.cached_mapped_tools(fetch)
         assert not cache_file.exists()
         assert result[0]["name"] == "toolB"
     finally:
@@ -461,7 +461,7 @@ async def test_cached_mapped_tools_skips_when_locked(monkeypatch, tmp_path):
         os.close(lock_fd)
 
     # Once the lock is free, the tools should be cached
-    result_after_lock = await sc._cached_mapped_tools(fetch)
+    result_after_lock = await sc.cached_mapped_tools(fetch)
     assert cache_file.exists()
     assert result_after_lock[0]["name"] == "toolB"
 
