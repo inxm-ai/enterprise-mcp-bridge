@@ -698,6 +698,8 @@ class DummyDataGenerator:
 
         async def generate_for_tool(tool_spec: Dict[str, Any]) -> Dict[str, Any]:
             tool_name = tool_spec["name"]
+            if self._apply_observed_samples({}, [tool_spec]):
+                return {}  # its real answer is used, so none is made up
             schema = self._build_dummy_data_schema([tool_spec])
 
             user_message_content = json.dumps(

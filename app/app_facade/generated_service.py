@@ -56,7 +56,7 @@ from app.app_facade.generated_types import (
 )
 from app.app_facade.patch_ops import PATCH_UPDATE_SCHEMA
 from app.app_facade.test_fix_tools import _parse_tap_output, run_tool_driven_test_fix
-from app.app_facade.tool_sampling import ToolSampler
+from app.app_facade.tool_sampling import AGENT_HELPER_TOOLS, ToolSampler
 from app.app_facade.test_runner_service import TestRunnerService
 from app.app_facade.generation_pipeline import GenerationPipeline
 from app.app_facade.conversational_service import ConversationalService
@@ -961,6 +961,12 @@ class GeneratedUIService:
             session, include_output_schema=GENERATED_UI_INCLUDE_OUTPUT_SCHEMA
         )
 
+        # Helpers for an agent that calls tools. Here the tools are only shown.
+        available = [
+            tool
+            for tool in available or []
+            if ToolSampler._tool_name_of(tool) not in AGENT_HELPER_TOOLS
+        ]
         if not available:
             return None
 
@@ -1005,11 +1011,6 @@ class GeneratedUIService:
             function = tool.get("function", {})
             name = function.get("name", "")
             description = function.get("description", "")
-
-            # Skip the meta tool "describe_tool"
-            if name == "describe_tool":
-                scored_tools.append((tool, 100))  # Always include
-                continue
 
             # Score based on keyword matches
             score = 0
@@ -1060,7 +1061,7 @@ class GeneratedUIService:
         # Sort by score descending
         scored_tools.sort(key=lambda x: x[1], reverse=True)
 
-        # Take top tools, ensuring we include describe_tool
+        # Take top tools
         max_tools = 15  # Reasonable limit for context size
         selected = [tool for tool, score in scored_tools[:max_tools] if score > 0]
 

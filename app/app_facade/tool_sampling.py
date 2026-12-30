@@ -56,7 +56,8 @@ def _generation_response_format(schema=None, name: str = "generated_ui"):
     return generation_response_format(schema=schema, name=name)
 
 
-_DUMMY_DATA_SAMPLING_EXCLUDED_TOOLS = {"describe_tool", "select-from-tool-response"}
+# Added to every tool list for agents; they say nothing about the server.
+AGENT_HELPER_TOOLS = {"describe_tool", "select-from-tool-response"}
 _DUMMY_DATA_ERROR_RECOVERY_SYSTEM_PROMPT = (
     "You are diagnosing a failed tool call used only for generating dummy test data. "
     "Classify whether the failure is recoverable by changing only input arguments. "
@@ -916,7 +917,7 @@ class ToolSampler:
             return False
         for tool in allowed_tools or []:
             tool_name = self._tool_name_of(tool)
-            if not tool_name or tool_name in _DUMMY_DATA_SAMPLING_EXCLUDED_TOOLS:
+            if not tool_name or tool_name in AGENT_HELPER_TOOLS:
                 continue
             if tool_name not in payload:
                 return False
@@ -1159,7 +1160,7 @@ class ToolSampler:
                     output_schema = function_output
             if not tool_name:
                 return None
-            if tool_name in _DUMMY_DATA_SAMPLING_EXCLUDED_TOOLS:
+            if tool_name in AGENT_HELPER_TOOLS:
                 return None
 
             # Propagate gateway metadata for indirect tool invocation

@@ -474,6 +474,9 @@ async def run_phase1_attempt(
     chat_request = ChatCompletionRequest(
         messages=messages,
         tools=allowed_tools if allowed_tools else None,
+        # The model must know the tools to write code for them. Nothing here
+        # runs a call, so one would only cost the attempt.
+        tool_choice="none",
         stream=True,
         response_format=generation_response_format(
             schema=generation_logic_schema, name="generated_logic"
