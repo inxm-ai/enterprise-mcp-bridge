@@ -205,7 +205,11 @@ worker's children stop counting. Streaming tool calls (`/tools/{name}/stream`)
 have already answered `200` when a refusal happens, so their `error` event
 carries `details: {"status": 503, "retry_after": "5", "admission": "refused"}`.
 `/session/start` returns only once the session's server is up, so a refused
-start is answered with the `503` itself.
+start is answered with the `503` itself. So does `GET /sse` while admission (this
+or the remote one) is on: its stream opens once the server is up, so a proxy in
+front must allow the admission timeout plus the server's start time without a
+byte. A bridge connected to such a server as its remote passes the `503`, its
+`Retry-After` and `X-MCP-Admission` on to its own caller.
 
 #### MCP_TOOLS_CACHE_TTL_SECONDS
 

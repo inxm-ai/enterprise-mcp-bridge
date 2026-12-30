@@ -9,6 +9,7 @@ Verifies that the SSE proxy correctly:
 """
 
 import pytest
+from fastapi import HTTPException
 from unittest.mock import AsyncMock, MagicMock, patch
 from types import SimpleNamespace
 from contextlib import asynccontextmanager
@@ -495,6 +496,65 @@ class TestSSEConnectionAppGroupValidation:
             write_stream,
             mock_proxy.create_initialization_options.return_value,
         )
+
+    @staticmethod
+    async def _connect(monkeypatch, refusal=None):
+        """GET /sse with admission on; the messages sent and what was opened."""
+        monkeypatch.setenv("MCP_CHILD_MEMORY_RESERVE_MB", "400")
+        opened, sent = [], []
+        proxy = MagicMock(run=AsyncMock())
+
+        @asynccontextmanager
+        async def connect_sse(_scope, _receive, _send):
+            opened.append("stream")
+            yield object(), object()
+
+        @asynccontextmanager
+        async def session(**_kwargs):
+            if refusal:
+                raise refusal
+            opened.append("server")
+            yield object()
+
+        async def send(message):
+            sent.append(message)
+
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/sse",
+            "query_string": b"",
+            "headers": [],
+            "root_path": "",
+        }
+        with (
+            patch("app.sse.mcp_proxy._build_proxy_server", return_value=proxy),
+            patch("app.sse.mcp_proxy.mcp_session", side_effect=session),
+        ):
+            await _SSEConnectionApp(MagicMock(connect_sse=connect_sse))(
+                scope, AsyncMock(), send
+            )
+        return opened, sent, proxy
+
+    @pytest.mark.asyncio
+    async def test_a_full_host_refuses_before_the_stream_opens(self, monkeypatch):
+        refusal = HTTPException(
+            503, "full", headers={"Retry-After": "5", "X-MCP-Admission": "refused"}
+        )
+        opened, sent, _proxy = await self._connect(monkeypatch, refusal)
+        assert opened == []
+        assert sent[0]["status"] == 503
+        headers = dict(sent[0]["headers"])
+        assert headers[b"retry-after"] == b"5"
+        assert headers[b"x-mcp-admission"] == b"refused"
+
+    @pytest.mark.asyncio
+    async def test_with_admission_the_server_starts_before_the_stream(
+        self, monkeypatch
+    ):
+        opened, _sent, proxy = await self._connect(monkeypatch)
+        assert opened == ["server", "stream"]
+        proxy.run.assert_awaited_once()
 
     @pytest.mark.asyncio
     async def test_sse_messages_post_forwards_to_transport(self):

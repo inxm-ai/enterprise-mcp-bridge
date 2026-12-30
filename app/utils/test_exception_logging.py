@@ -695,6 +695,31 @@ def test_nested_http_failure_preserves_only_safe_status_and_retry_after(
         assert found.headers is None
 
 
+@pytest.mark.parametrize("phase,passed_on", [("transport", True), ("execution", False)])
+def test_an_upstream_admission_refusal_is_passed_on_only_while_connecting(
+    phase, passed_on
+):
+    from app.utils.exception_logging import (
+        find_exception_in_exception_groups,
+        upstream_phase,
+    )
+
+    request = httpx.Request("GET", "https://remote.invalid/sse")
+    response = httpx.Response(
+        503,
+        request=request,
+        headers={"Retry-After": "5", "X-MCP-Admission": "refused"},
+    )
+    error = httpx.HTTPStatusError("full", request=request, response=response)
+    with pytest.raises(httpx.HTTPStatusError):
+        with upstream_phase(phase):
+            raise error
+    found = find_exception_in_exception_groups(error, HTTPException)
+    assert found.status_code == 503
+    assert found.headers["Retry-After"] == "5"
+    assert ("X-MCP-Admission" in found.headers) is passed_on
+
+
 def test_mcp_internal_error_keeps_protocol_semantics_and_maps_to_bad_gateway():
     from mcp.shared.exceptions import MCPError
     from app.utils.exception_logging import (

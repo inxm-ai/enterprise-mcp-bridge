@@ -54,6 +54,20 @@ def admission_dir() -> Path:
     return Path(os.environ.get("MCP_ADMISSION_DIR", "/tmp/mcp-admission"))
 
 
+def may_refuse() -> bool:
+    """Whether opening a downstream session can end in an admission refusal."""
+    from app import vars as app_vars
+
+    return (
+        reserve_bytes() > 0
+        or app_vars.per_server_int(
+            "MCP_REMOTE_MAX_CONCURRENT_SESSIONS",
+            app_vars.MCP_REMOTE_MAX_CONCURRENT_SESSIONS,
+        )
+        > 0
+    )
+
+
 def reserve_bytes() -> int:
     try:
         return max(0, int(os.environ.get("MCP_CHILD_MEMORY_RESERVE_MB", "0"))) * MIB

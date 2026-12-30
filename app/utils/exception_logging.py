@@ -167,6 +167,7 @@ def find_exception_in_exception_groups(exception: Exception, target_type: Any):
     from mcp.shared.exceptions import MCPError
     import httpx
     import httpx2
+    from app.admission import ADMISSION_HEADER
     from app.session.upstream_auth import (
         AUTH_STATUSES,
         UpstreamAuthRequiredError,
@@ -198,11 +199,20 @@ def find_exception_in_exception_groups(exception: Exception, target_type: Any):
             return _auth_required_exception(auth_error, _failure_detail(node)["phase"])
         if isinstance(node, (httpx.HTTPStatusError, httpx2.HTTPStatusError)):
             status = node.response.status_code
+            detail = _failure_detail(node, upstream_status=status)
+            headers = {}
             retry_after = _retry_after(node.response.headers.get("Retry-After"))
+            if retry_after:
+                headers["Retry-After"] = retry_after
+            # An upstream bridge was full. Passed on only while connecting:
+            # then no tool can have run, whatever the upstream claims.
+            if (
+                detail["phase"] in CONNECTION_SETUP_PHASES
+                and node.response.headers.get(ADMISSION_HEADER) == "refused"
+            ):
+                headers[ADMISSION_HEADER] = "refused"
             return HTTPException(
-                status_code=status,
-                detail=_failure_detail(node, upstream_status=status),
-                headers={"Retry-After": retry_after} if retry_after else None,
+                status_code=status, detail=detail, headers=headers or None
             )
         if isinstance(node, MCPError):
             detail = _failure_detail(node, protocol_code=node.code)
