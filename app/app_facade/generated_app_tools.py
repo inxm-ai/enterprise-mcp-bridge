@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Optional
 
 from fastapi import HTTPException
@@ -44,12 +45,21 @@ logger = logging.getLogger("uvicorn.error")
 
 CREATE_TOOL = "create_ui"
 UPDATE_TOOL = "update_ui"
+COPY_TOOL = "copy_ui"
 OPEN_TOOL = "open_ui"
 LIST_TOOL = "list_uis"
 STATUS_TOOL = "ui_status"
 EXTRACT_TOOL = "ui_extract"
 TOOL_NAMES = frozenset(
-    {CREATE_TOOL, UPDATE_TOOL, OPEN_TOOL, LIST_TOOL, STATUS_TOOL, EXTRACT_TOOL}
+    {
+        CREATE_TOOL,
+        UPDATE_TOOL,
+        COPY_TOOL,
+        OPEN_TOOL,
+        LIST_TOOL,
+        STATUS_TOOL,
+        EXTRACT_TOOL,
+    }
 )
 
 URI_PREFIX = "ui://generated/"
@@ -189,6 +199,25 @@ def ui_tools() -> list[types.Tool]:
             read_only=False,
             shows_ui=True,
             # A page must not start builds: each one costs minutes of a model.
+            visibility=["model"],
+        ),
+        _tool(
+            COPY_TOOL,
+            "Make the user's own copy of a UI, for example one somebody shared "
+            "with them, and show it. They can change the copy with update_ui; "
+            "the original stays as it is.",
+            {
+                "ui": _UI_ARGUMENT,
+                "title": {
+                    "type": "string",
+                    "description": "A name for the copy; the original's if left out",
+                },
+            },
+            ["ui"],
+            # As with create_ui: it only adds a UI of the person's own.
+            read_only=True,
+            shows_ui=True,
+            # A page must not fill the viewer's list with copies.
             visibility=["model"],
         ),
         _tool(
@@ -354,6 +383,30 @@ class GeneratedUIStore:
                 found.append(self.read(scope, name))
         return found
 
+    def copy(self, scope: Scope, name: str, actor: Actor, title: str) -> dict:
+        """The UI's current version as a new UI of the actor's own."""
+        current = self.storage.read(scope, self.ui_id, name)["current"]
+        mine, new_name = Scope("user", actor.user_id), _new_name(title)
+        owner = {"type": mine.kind, "id": mine.identifier}
+        now = datetime.now(timezone.utc).isoformat()
+        # Both metadata hold the original owner's requests: those stay with them.
+        current["metadata"] = {"id": self.ui_id, "name": new_name, "scope": owner}
+        metadata = {
+            **current["metadata"],
+            "owner": owner,
+            "created_by": actor.user_id,
+            "created_at": now,
+            "updated_at": now,
+            "version": 1,
+            "published_at": now,
+            "published_by": actor.user_id,
+            "history": [],
+        }
+        self.storage.write(
+            mine, self.ui_id, new_name, {"metadata": metadata, "current": current}
+        )
+        return self.write(mine, new_name, title=title, status=READY, progress="")
+
     def page(self, scope: Scope, actor: Actor, name: str) -> str:
         record = self.service.get_ui(
             scope=scope, actor=actor, ui_id=self.ui_id, name=name, expand=True
@@ -499,6 +552,11 @@ class GeneratedUIDelegate:
             if not store.storage.exists(scope, store.ui_id, ui_name):
                 return _error("This UI was never finished. Create it again.")
             return self._start(store, actor, scope, ui_name, args, state["title"])
+        if name == COPY_TOOL:
+            if not store.storage.exists(scope, store.ui_id, ui_name):
+                return _error("This UI was never finished, so it can't be copied.")
+            title = str(args.get("title") or "").strip() or state["title"]
+            return _result(store.copy(scope, ui_name, actor, title))
         if name == OPEN_TOOL and state["status"] == FAILED:
             # A failed change leaves the version before it.
             if store.storage.exists(scope, store.ui_id, ui_name):

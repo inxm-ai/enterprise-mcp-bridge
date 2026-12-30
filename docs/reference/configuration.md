@@ -735,7 +735,7 @@ READ_ONLY_TOOLS="get_*,search_traces"
 #### GENERATED_UI_TOOLS
 
 Adds tools with which an agent builds a UI on the proxied server's tools:
-`create_ui`, `update_ui`, `open_ui`, `list_uis` and `ui_status`. The UI is an
+`create_ui`, `update_ui`, `copy_ui`, `open_ui`, `list_uis` and `ui_status`. The UI is an
 MCP App (`io.modelcontextprotocol/ui`): clients that support the extension show
 it beside the tool's result. A build runs in the background for a few minutes;
 the panel shows its progress.
@@ -758,6 +758,9 @@ GENERATED_UI_TOOLS=true
 changes nothing on the proxied server. `update_ui` is not.
 
 A UI belongs to the person who created it: only they can change or list it.
+`copy_ui` gives somebody else a copy of their own to change, without the
+requests the original was built from.
+
 Its address holds a random part, and whoever has the address may open it. They
 see what the server's tools answer *them*, as the page calls the tools through
 their client. While building, tools are called with sample arguments: only
