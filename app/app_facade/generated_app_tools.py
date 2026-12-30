@@ -72,12 +72,22 @@ PAGE_RESOURCE_DOMAINS = [
     "https://cdn.jsdelivr.net",
 ]
 
-PANEL_NOTE = (
-    "The page is shown in a panel inside a chat, 320 to 900 px wide: make it "
-    "responsive, let its content decide its height, never let it get wider than "
-    "the panel (wide content scrolls inside its own box), and support light and "
-    "dark color schemes."
-)
+# The look belongs to the app that shows the panel: it sets these variables of
+# the MCP Apps extension on the page's root element. The fallbacks serve hosts
+# that set none.
+PANEL_NOTE = """The page is shown in a panel inside a chat, 320 to 900 px wide: make it responsive, let its content decide its height, and never let it get wider than the panel (wide content scrolls inside its own box).
+
+It must look like a part of the app around it, unless the request asks for another look. That app sets CSS variables on the root element, for its current light or dark theme. Take every color, font and corner radius from them, always with a fallback, also in SVG and canvas drawings, and never set them yourself:
+- text: var(--color-text-primary, light-dark(#1f1f1f, #ffffff)); quieter text: var(--color-text-secondary, light-dark(#646460, #dededc))
+- background: var(--color-background-primary, light-dark(#ffffff, #000000)); tiles, table heads and the like: var(--color-background-secondary, light-dark(#f8f8f7, #1f1f1f))
+- lines and borders: var(--color-border-secondary, light-dark(#dededc, #2d2d2b))
+- the main button: background var(--color-background-inverse, light-dark(#3e3e3b, #efefee)) with text var(--color-text-inverse, light-dark(#ffffff, #141414)); other buttons and inputs: transparent with a border
+- meaning only (states, series in a chart): var(--color-text-info, light-dark(#2457d6, #7a9cff)), and in the same way --color-text-success, --color-text-warning, --color-text-danger
+- fonts: var(--font-sans, system-ui, sans-serif), var(--font-mono, monospace); sizes: var(--font-text-xs-size, 12px), var(--font-text-sm-size, 13px), var(--font-text-md-size, 15px), var(--font-heading-lg-size, 22px)
+- corners: var(--border-radius-md, 6px) for controls, var(--border-radius-lg, 8px) for tiles
+Use no gradients, shadows or colors of your own, and no prefers-color-scheme: the theme may differ from the system's. If a drawing library needs plain color values, read them with getComputedStyle when drawing.
+
+The app already draws the panel's frame, background and title. So put no card or border around the whole page, give the body 16px of padding and no background, and don't repeat the title."""
 
 _background_builds: set[asyncio.Task] = set()
 

@@ -711,6 +711,10 @@ MCP App (`io.modelcontextprotocol/ui`): clients that support the extension show
 it beside the tool's result. A build runs in the background for a few minutes;
 the panel shows its progress.
 
+A UI takes its colors, fonts and corners from the style variables of the client
+that shows it, for its light or dark theme, unless the request asks for another
+look.
+
 - **Type:** Boolean
 - **Default:** `false`
 - **Required:** No
