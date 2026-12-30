@@ -1,12 +1,15 @@
 import asyncio
+from types import SimpleNamespace
+
 import pytest
 from app.app_facade.test_fix_tools import (
     IterativeTestFixer,
     ToolResult,
+    _cap_fix_messages_for_request,
     _parse_tap_output,
     run_tool_driven_test_fix,
 )
-from app.tgi.models import Message, MessageRole
+from app.tgi.models import Message, MessageRole, ToolCall, ToolCallFunction
 import json
 
 
@@ -1434,3 +1437,104 @@ async def test_fix_code_mode_handoffs_test_side_contract_failures(monkeypatch):
         )
         for msg in updated
     )
+
+
+def _unpaired(messages):
+    calls = {c.id for m in messages for c in m.tool_calls or []}
+    answers = {m.tool_call_id for m in messages if m.role == MessageRole.TOOL}
+    return calls ^ answers
+
+
+def _exchange(call_id, answer, content=""):
+    call = ToolCall(
+        id=call_id,
+        type="function",
+        function=ToolCallFunction(name="run_tests", arguments="{}"),
+    )
+    return [
+        Message(role=MessageRole.ASSISTANT, content=content, tool_calls=[call]),
+        Message(role=MessageRole.TOOL, content=answer, tool_call_id=call_id),
+    ]
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"max_messages": 80, "max_total_bytes": 2500},  # drops an old answer
+        {"max_messages": 6, "max_total_bytes": 100000},  # drops an old call
+    ],
+)
+def test_capped_history_keeps_calls_and_answers_together(limits):
+    messages = [Message(role=MessageRole.SYSTEM, content="system")]
+    for i in range(3):
+        messages += _exchange(f"c{i}", "x" * 1000, content="why")
+
+    capped, stats = _cap_fix_messages_for_request(
+        messages, max_message_bytes=12000, max_tool_message_bytes=6000, **limits
+    )
+
+    assert stats["dropped_messages"] > 0
+    assert stats["final_messages"] == len(capped)
+    assert _unpaired(capped) == set()
+    assert capped[-1].tool_call_id == "c2"
+
+
+def test_capped_history_repairs_an_unanswered_call():
+    messages = _exchange("c0", "ok") + _exchange("c1", "ok")[:1]
+
+    capped, _stats = _cap_fix_messages_for_request(
+        messages,
+        max_messages=80,
+        max_total_bytes=100000,
+        max_message_bytes=12000,
+        max_tool_message_bytes=6000,
+    )
+
+    assert [m.tool_call_id for m in capped] == [None, "c0"]
+    assert messages[2].tool_calls
+
+
+@pytest.mark.asyncio
+async def test_best_snapshot_history_has_the_answer_of_its_tool_call(monkeypatch):
+    results = iter(["# pass 0\n# fail 2\n", "# pass 1\n# fail 1\n"])
+    monkeypatch.setattr(
+        IterativeTestFixer,
+        "run_tests",
+        lambda self, test_name=None: ToolResult(success=False, content=next(results)),
+    )
+
+    class Completions:
+        calls = 0
+
+        async def create(self, **kwargs):
+            self.calls += 1
+            if self.calls > 1:
+                raise RuntimeError("Error code: 400")
+            return _make_tool_call_response("run_tests", "{}")
+
+    chat = SimpleNamespace(completions=Completions())
+    llm_client = SimpleNamespace(
+        client=SimpleNamespace(chat=chat),
+        model_format=None,
+        _build_request_params=lambda request: {"chat_request": request},
+    )
+
+    success, *_scripts, messages = await run_tool_driven_test_fix(
+        tgi_service=SimpleNamespace(llm_client=llm_client),
+        service_script="export class McpService {}",
+        components_script="export const init = () => {};",
+        test_script="import { test } from 'node:test';",
+        dummy_data=None,
+        messages=[Message(role=MessageRole.SYSTEM, content="system")],
+        allowed_tools=None,
+        access_token=None,
+        max_attempts=3,
+        event_queue=None,
+        extra_headers=None,
+    )
+
+    assert success is False
+    assert [m.content for m in messages if m.role == MessageRole.TOOL] == [
+        "# pass 1\n# fail 1\n"
+    ]
+    assert _unpaired(messages) == set()
