@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tools that need a date are sampled too while a UI is generated, and answers that had to be made up are marked as such
 - Generated UIs missed data beyond the 20th field of a tool's answer, as the sample they are built from was cut there
 - The first test run of every UI generated for an ordinary server failed on a missing `dummyDataGatewayHints` export
+- `GET /sse` answered 200 and then cut the stream when admission refused the server a slot. It now answers `503` with `Retry-After` and `X-MCP-Admission: refused`, and a bridge using that server as its remote passes both on
 - Write tools of Google's hosted Workspace MCP servers (Calendar `create_event`, Gmail `send_message`, ...) failed with HTTP 502: a tool call refused for a missing client capability now moves the session to 2026-07-28, if the server offers it, and is sent again, and the server's `input_required` question is answered through the elicitation path. With `MCP_ELICITATION_AUTO_ACCEPT=true` their approval is answered `ALLOW_ONCE` for sessionless calls
 - `GET /resources/{name}` streamed a binary resource's base64 text; it now streams the decoded bytes with the resource's media type
 - Building a generated UI could run a write tool for real when `EFFECT_TOOLS` did not list it. Tools whose annotations say that they write are now simulated there too

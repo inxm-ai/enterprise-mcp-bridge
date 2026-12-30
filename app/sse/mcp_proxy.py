@@ -16,8 +16,9 @@ import logging
 import time
 from typing import Any, Awaitable, Callable, Optional
 
+from fastapi import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from mcp import types
@@ -26,6 +27,7 @@ from mcp.server.sse import SseServerTransport
 from mcp.server.lowlevel.server import ServerRequestContext
 from mcp.shared.exceptions import MCPError
 
+from app import admission
 from app.elicitation import ElicitationRequiredError, get_elicitation_coordinator
 from app.multi_server import (
     configured_servers,
@@ -51,6 +53,7 @@ from app.session_manager.session_context import (
     map_mcp_tools,
 )
 from app.utils import mcp_fields
+from app.utils.exception_logging import find_exception_in_exception_groups
 from app.utils.structured_text_parser import structured_from_text_content
 from app.utils.mcp_operation import (
     ERROR_TYPE_STRUCTURED_OUTPUT_MISSING,
@@ -458,33 +461,50 @@ class _SSEConnectionApp:
 
         logger.info(f"[MCP-SSE] New SSE connection. Group: {group}")
 
+        session_key = session_storage_key(f"sse-proxy:{time.time_ns()}")
+
+        def open_stream():
+            return self.transport.connect_sse(scope, receive, send)
+
+        def open_downstream():
+            return mcp_session(
+                access_token=access_token,
+                requested_group=group,
+                incoming_headers=incoming_headers,
+                session_key=session_key,
+            )
+
+        async def serve(streams, downstream):
+            proxy = _build_proxy_server(
+                downstream, access_token, incoming_headers, session_key, group
+            )
+            await proxy.run(*streams, proxy.create_initialization_options())
+
+        stream_opened = False
         try:
-            session_key = session_storage_key(f"sse-proxy:{time.time_ns()}")
-            async with self.transport.connect_sse(scope, receive, send) as (
-                read_stream,
-                write_stream,
-            ):
-                async with mcp_session(
-                    access_token=access_token,
-                    requested_group=group,
-                    incoming_headers=incoming_headers,
-                    session_key=session_key,
-                ) as downstream:
-                    proxy = _build_proxy_server(
-                        downstream,
-                        access_token,
-                        incoming_headers,
-                        session_key,
-                        group,
-                    )
-                    await proxy.run(
-                        read_stream,
-                        write_stream,
-                        proxy.create_initialization_options(),
-                    )
+            if admission.may_refuse():
+                # The stream answers 200, after which a refusal could only cut
+                # it off. So the server starts first, and a refusal is a 503.
+                async with open_downstream() as downstream:
+                    stream_opened = True
+                    async with open_stream() as streams:
+                        await serve(streams, downstream)
+            else:
+                async with open_stream() as streams:
+                    stream_opened = True
+                    async with open_downstream() as downstream:
+                        await serve(streams, downstream)
         except Exception as exc:
             # Session errors can wrap downstream content; keep them sanitized.
             log_sanitized_exception(logger, "[MCP-SSE]", exc)
+            if not stream_opened:
+                failure = find_exception_in_exception_groups(exc, HTTPException)
+                resp = JSONResponse(
+                    {"detail": failure.detail if failure else "Internal server error"},
+                    status_code=failure.status_code if failure else 500,
+                    headers=failure.headers if failure else None,
+                )
+                await resp(scope, receive, send)
 
 
 class _SSEMessagesApp:
