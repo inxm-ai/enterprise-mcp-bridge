@@ -1073,6 +1073,7 @@ class GatewayExplorer:
                 tdesc = tsummary.get("description") or ""
                 input_schema = tsummary.get("inputSchema") or {}
                 output_schema = tsummary.get("outputSchema") or None
+                annotations = tsummary.get("annotations")
 
                 # If we have get_tool and budget, fetch the full definition
                 if has_get_tool and calls_made < max_calls and not input_schema:
@@ -1126,6 +1127,7 @@ class GatewayExplorer:
                                 output_schema = (
                                     detail.get("outputSchema") or output_schema
                                 )
+                                annotations = detail.get("annotations") or annotations
                     except Exception as exc:
                         logger.warning(
                             "[_explore_gateway] %s(%s, %s) failed: %s",
@@ -1146,6 +1148,7 @@ class GatewayExplorer:
                     "_gateway": {
                         "server_id": sid,
                         "via_tool": gw_call_tool,
+                        "annotations": annotations,
                     },
                 }
                 if output_schema:
