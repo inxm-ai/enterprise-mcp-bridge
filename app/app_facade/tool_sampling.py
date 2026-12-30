@@ -23,6 +23,7 @@ from typing import (
 
 from app.utils import mcp_fields
 from app.session import MCPSessionBase
+from app.session_manager.session_context import map_tools
 from app.tgi.models import ChatCompletionRequest, Message, MessageRole
 from app.tgi.services.proxied_tgi_service import ProxiedTGIService
 from app.tgi.tool_dry_run.tool_response import get_tool_dry_run_response
@@ -44,7 +45,7 @@ from app.vars import (
     EFFECT_TOOLS,
 )
 from app.multi_server import current_effect_tools
-from app.utils.effect_tools import is_effect_tool
+from app.utils.effect_tools import dry_run_effect, is_effect_tool
 from app.app_facade.generated_types import Scope
 
 logger = logging.getLogger("uvicorn.error")
@@ -537,7 +538,11 @@ class ToolSampler:
         sample_args: Dict[str, Any],
         access_token: Optional[str],
     ) -> Any:
-        if is_effect_tool(tool_name, tool_def, current_effect_tools(EFFECT_TOOLS)):
+        effect_tools = current_effect_tools(EFFECT_TOOLS)
+        # A tool that says it writes is simulated, whether or not it is listed.
+        if is_effect_tool(tool_name, tool_def, effect_tools) or dry_run_effect(
+            tool_name, tool_def, effect_tools
+        ):
             maybe_result = get_tool_dry_run_response(session, tool_def, sample_args)
             return (
                 await maybe_result
@@ -766,6 +771,7 @@ class ToolSampler:
         prompt: str,
         access_token: Optional[str],
         gateway_info: Optional[Dict[str, Any]] = None,
+        annotations: Any = None,
     ) -> Optional[Any]:
         sample_args = await self._derive_sample_args_with_llm(
             tool_name=tool_name,
@@ -791,6 +797,7 @@ class ToolSampler:
             "description": tool_description,
             "inputSchema": input_schema or {"type": "object"},
             "outputSchema": output_schema,
+            "annotations": annotations,
         }
         if gateway_info:
             tool_def["_gateway"] = gateway_info
@@ -1124,6 +1131,12 @@ class ToolSampler:
                 "export const dummyData = {};\nexport const dummyDataSchemaHints = {};"
             )
 
+        # The tools offered to the model come without their annotations.
+        annotations = {
+            tool["name"]: tool["annotations"]
+            for tool in map_tools(await session.list_tools())
+        }
+
         async def process_tool(tool: Any) -> Optional[Dict[str, Any]]:
             tool_name: Optional[str] = None
             tool_description: Optional[str] = None
@@ -1194,6 +1207,11 @@ class ToolSampler:
                     prompt=prompt,
                     access_token=access_token,
                     gateway_info=gateway_info,
+                    annotations=(
+                        gateway_info.get("annotations")
+                        if gateway_info
+                        else annotations.get(tool_name)
+                    ),
                 )
                 if sampled is not None:
                     if isinstance(sampled, dict) and sampled.get("_dummy_data_error"):

@@ -268,6 +268,10 @@ tool unless it is confidently read-only:
 A tool matching an explicit glob is always an effect. Tool definitions are only
 listed for classification when a dry run is actually requested.
 
+While it builds a UI, the generator tries tools to see what they answer. There,
+a tool whose annotations say that it writes (`readOnlyHint: false` or
+`destructiveHint: true`) is always simulated, also without `"auto"`.
+
 ### LLM Configuration
 
 #### TGI_CONVERSATION_MODE

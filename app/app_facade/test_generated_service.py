@@ -53,6 +53,11 @@ comp.get('.graph-container').getAttribute('data-cid');
     assert _fix_stage_attempt_budget(3, test_source) == (1, 2, True)
 
 
+class ListsNoTools:
+    async def list_tools(self):
+        return []
+
+
 @pytest.mark.asyncio
 async def test_generate_dummy_data_samples_unstructured_tool_payload():
     storage = GeneratedUIStorage(os.getcwd())
@@ -68,7 +73,7 @@ async def test_generate_dummy_data_samples_unstructured_tool_payload():
         "structuredContent": None,
     }
 
-    class Session:
+    class Session(ListsNoTools):
         def __init__(self):
             self.calls = []
 
@@ -140,7 +145,7 @@ async def test_generate_dummy_data_uses_dry_run_for_effect_tools(monkeypatch):
         fake_get_tool_dry_run_response,
     )
 
-    class Session:
+    class Session(ListsNoTools):
         async def call_tool(self, *_args, **_kwargs):
             raise AssertionError("call_tool should not run for effect tool dry-run")
 
@@ -176,6 +181,69 @@ async def test_generate_dummy_data_uses_dry_run_for_effect_tools(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "annotations, simulated",
+    [
+        ({"destructiveHint": True}, True),
+        ({"readOnlyHint": False}, True),
+        ({"readOnlyHint": True}, False),
+        (None, False),
+    ],
+)
+@pytest.mark.parametrize("through_gateway", [False, True])
+async def test_generate_dummy_data_simulates_tools_that_say_they_write(
+    monkeypatch, annotations, simulated, through_gateway
+):
+    service = GeneratedUIService(
+        storage=GeneratedUIStorage(os.getcwd()), tgi_service=DummyTGIService()
+    )
+    service.dummy_data_generator.generate_dummy_data = AsyncMock(
+        return_value="export const dummyData = {};\n"
+    )
+    monkeypatch.setattr("app.app_facade.tool_sampling.EFFECT_TOOLS", ["send-mail"])
+    answer = SimpleNamespace(
+        isError=False,
+        structuredContent=None,
+        content=[SimpleNamespace(text='{"id":"1"}')],
+    )
+    dry_run = AsyncMock(return_value=answer)
+    monkeypatch.setattr(
+        "app.app_facade.tool_sampling.get_tool_dry_run_response", dry_run
+    )
+    parameters = {
+        "type": "object",
+        "properties": {"comment": {"type": "string", "default": "Thanks"}},
+        "required": ["comment"],
+    }
+    tool = {"function": {"name": "reply-mail", "parameters": parameters}}
+    listed = {"name": "reply-mail", "inputSchema": parameters}
+    if through_gateway:
+        tool["_gateway"] = {
+            "server_id": "mail",
+            "via_tool": "call_tool",
+            "annotations": annotations,
+        }
+        listed = {"name": "call_tool", "inputSchema": {}}
+    session = SimpleNamespace(
+        list_tools=AsyncMock(return_value=[{**listed, "annotations": annotations}]),
+        call_tool=AsyncMock(return_value=answer),
+    )
+
+    await service.tool_sampler._generate_dummy_data(
+        session=session,
+        scope=Scope(kind="user", identifier="u1"),
+        ui_id="ui1",
+        name="main",
+        prompt="Mail UI",
+        allowed_tools=[tool],
+        access_token="tok",
+    )
+
+    assert dry_run.await_count == (1 if simulated else 0)
+    assert session.call_tool.await_count == (0 if simulated else 1)
+
+
+@pytest.mark.asyncio
 async def test_generate_dummy_data_does_not_call_tool_with_invented_resource():
     storage = GeneratedUIStorage(os.getcwd())
     service = GeneratedUIService(storage=storage, tgi_service=DummyTGIService())
@@ -183,7 +251,7 @@ async def test_generate_dummy_data_does_not_call_tool_with_invented_resource():
         return_value="export const dummyData = {};\n"
     )
 
-    class Session:
+    class Session(ListsNoTools):
         async def call_tool(self, *_args, **_kwargs):
             raise AssertionError("ungrounded sample arguments must not be called")
 
@@ -250,7 +318,7 @@ async def test_dummy_data_tool_sampling_times_out(monkeypatch):
         0.01,
     )
 
-    class Session:
+    class Session(ListsNoTools):
         async def call_tool(self, *_args, **_kwargs):
             await asyncio.sleep(1)
 
@@ -280,7 +348,7 @@ async def test_generate_dummy_data_propagates_gateway_hints_to_tool_specs():
         return_value="export const dummyData = {};\nexport const dummyDataSchemaHints = {};"
     )
 
-    class Session:
+    class Session(ListsNoTools):
         async def call_tool(self, name, args, access_token):
             assert name == "call_tool"
             return SimpleNamespace(
@@ -534,7 +602,7 @@ async def test_generate_dummy_data_retries_sampling_with_llm_recovery_args():
 
     service.tgi_service.llm_client = RecoveringLLM()
 
-    class Session:
+    class Session(ListsNoTools):
         def __init__(self):
             self.calls = []
 
@@ -613,7 +681,7 @@ async def test_generate_dummy_data_ignores_error_payload_when_unrecoverable():
 
     service.tgi_service.llm_client = UnrecoverableLLM()
 
-    class Session:
+    class Session(ListsNoTools):
         def __init__(self):
             self.calls = []
 
@@ -852,7 +920,7 @@ async def test_generate_dummy_data_skips_meta_tools_during_sampling():
         return_value="export const dummyData = {};\n"
     )
 
-    class Session:
+    class Session(ListsNoTools):
         def __init__(self):
             self.calls = []
 
