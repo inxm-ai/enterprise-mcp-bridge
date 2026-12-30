@@ -6,6 +6,7 @@ import asyncio
 from fastapi import HTTPException
 from typing import Optional, Dict, Awaitable, Callable, Any
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from app.elicitation import ElicitationRequiredError, InvalidUserFeedbackError
 from app.session import MCPSessionBase, mcp_session
 from app.session_manager.prompt_helper import list_prompts, call_prompt
 from app.session_manager.session_manager import SessionManagerBase
+from app.memory_scope import SCOPE_HEADER
 from app.models import RunPromptResult, RunToolsResult
 from fnmatch import fnmatch
 from app.oauth.decorator import decorate_args_with_oauth_token
@@ -52,6 +54,7 @@ from app.multi_server import (
     current_base_path,
     current_command,
     current_effect_tools,
+    current_env,
     current_forward_access_token,
     current_tool_output_schemas,
     current_remote_url,
@@ -88,6 +91,34 @@ TOOLS_CACHE_LOCK_FILE = Path(
     os.environ.get("MCP_TOOLS_CACHE_LOCK_FILE", str(TOOLS_CACHE_FILE) + ".lock")
 )
 CACHE_VERSION = 1
+
+
+def tools_cache_ttl_seconds() -> float:
+    """How long `GET /tools` may be answered from the cache; 0 (default) never."""
+    return app_vars.per_server_float(
+        "MCP_TOOLS_CACHE_TTL_SECONDS", app_vars.MCP_TOOLS_CACHE_TTL_SECONDS
+    )
+
+
+def tool_listing_cacheable(
+    session: Optional[str],
+    group: Optional[str],
+    incoming_headers: Optional[dict[str, str]],
+) -> bool:
+    """Whether this listing may come from, and go to, the tools cache.
+
+    Only a plain sessionless listing of a local server: a remote server, a
+    group, a memory scope or a caller credential in the server's environment
+    can make the list depend on who asks.
+    """
+    return (
+        tools_cache_ttl_seconds() > 0
+        and (session is None or current_sessionless(app_vars.MCP_SESSIONLESS))
+        and not group
+        and SCOPE_HEADER not in {name.lower() for name in incoming_headers or {}}
+        and not current_remote_url(app_vars.MCP_REMOTE_SERVER).strip()
+        and not current_env(dict(os.environ)).get("OAUTH_ENV")
+    )
 
 
 def _tool_filters() -> tuple[list[str], list[str]]:
@@ -458,14 +489,20 @@ def listed_output_schema(tools: Any, name: str) -> dict[str, Any] | None:
     return None if tool is None else tool_output_schema(tool, name)
 
 
-def _read_tools_cache() -> list[dict[str, Any]] | None:
-    """Return cached tools when available and valid."""
+def _read_tools_cache(
+    max_age_seconds: Optional[float] = None,
+) -> list[dict[str, Any]] | None:
+    """Return cached tools when available, valid and not older than `max_age_seconds`."""
     if not TOOLS_CACHE_ENABLED:
         return None
 
     cache_file_path, _ = tools_cache_paths(TOOLS_CACHE_FILE, TOOLS_CACHE_LOCK_FILE)
     try:
         with cache_file_path.open("r") as cache_file:
+            age = time.time() - os.fstat(cache_file.fileno()).st_mtime
+            if max_age_seconds is not None and age > max_age_seconds:
+                return None
+
             data = json.load(cache_file)
             if not isinstance(data, dict):
                 return None
@@ -532,14 +569,23 @@ def _write_tools_cache(tools: list[dict[str, Any]]) -> bool:
                 os.close(lock_fd)
 
 
-async def _cached_mapped_tools(
+def store_tool_listing(tools: Any) -> None:
+    """Cache a listing somebody else fetched, e.g. the startup probe."""
+    if tool_listing_cacheable(None, None, None):
+        mapped_tools = map_tools(_to_tool_list(tools))
+        if mapped_tools:
+            _write_tools_cache(mapped_tools)
+
+
+async def cached_mapped_tools(
     fetch_raw_tools: Callable[[], Awaitable[Any]],
+    max_age_seconds: Optional[float] = None,
 ) -> list[dict[str, Any]]:
     """
     Return mapped tools from cache when available, otherwise fetch and cache.
     If caching fails due to a locked file, return the live response immediately.
     """
-    cached = _read_tools_cache()
+    cached = _read_tools_cache(max_age_seconds)
     if cached is not None:
         return cached
 
