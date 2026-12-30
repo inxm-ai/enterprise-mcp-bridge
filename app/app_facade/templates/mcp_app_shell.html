@@ -48,6 +48,13 @@
     for (const [name, value] of Object.entries(context?.styles?.variables || {})) {
       if (value) document.documentElement.style.setProperty(name, value);
     }
+    const fonts = context?.styles?.css?.fonts;
+    if (fonts && !document.getElementById('host-fonts')) {
+      const style = document.createElement('style');
+      style.id = 'host-fonts';
+      style.textContent = fonts;
+      document.head.append(style);
+    }
   };
   let hostContext = {};
 
