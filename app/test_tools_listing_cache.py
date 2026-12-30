@@ -61,6 +61,27 @@ def test_the_startup_probe_fills_the_cache(starts, client):
     assert len(starts) == 1
 
 
+def test_a_tool_with_annotations_is_cached_as_it_was_listed(
+    starts, client, monkeypatch
+):
+    monkeypatch.setattr(sc.app_vars, "GENERATED_UI_TOOLS", "true")
+    first, second = client.get("/tools").json(), client.get("/tools").json()
+    assert len(starts) == 1
+    assert first == second
+    create = next(tool for tool in second if tool["name"] == "create_ui")
+    assert create["annotations"]["readOnlyHint"] is True
+
+
+def test_the_startup_probe_caches_the_bridges_own_tools_too(
+    starts, client, monkeypatch
+):
+    monkeypatch.setattr(sc.app_vars, "GENERATED_UI_TOOLS", "true")
+    assert client.get("/healthz/child").status_code == 200
+    names = [tool["name"] for tool in client.get("/tools").json()]
+    assert names[0] == "convert" and "create_ui" in names
+    assert len(starts) == 1
+
+
 def test_an_expired_list_is_fetched_again(starts, client, tmp_path):
     client.get("/tools")
     old = time.time() - 61
