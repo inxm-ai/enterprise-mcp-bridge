@@ -83,7 +83,7 @@ It must look like a part of the app around it, unless the request asks for anoth
 - lines and borders: var(--color-border-secondary, light-dark(#dededc, #2d2d2b))
 - the main button: background var(--color-background-inverse, light-dark(#3e3e3b, #efefee)) with text var(--color-text-inverse, light-dark(#ffffff, #141414)); other buttons and inputs: transparent with a border
 - meaning only (states, series in a chart): var(--color-text-info, light-dark(#2457d6, #7a9cff)), and in the same way --color-text-success, --color-text-warning, --color-text-danger
-- fonts: var(--font-sans, system-ui, sans-serif), var(--font-mono, monospace); sizes: var(--font-text-xs-size, 12px), var(--font-text-sm-size, 13px), var(--font-text-md-size, 15px), var(--font-heading-lg-size, 22px)
+- font: var(--font-sans, system-ui, sans-serif), also for numbers; var(--font-mono, monospace) only for code; sizes: var(--font-text-xs-size, 12px), var(--font-text-sm-size, 13px), var(--font-text-md-size, 15px), var(--font-heading-lg-size, 22px)
 - corners: var(--border-radius-md, 6px) for controls, var(--border-radius-lg, 8px) for tiles
 Use no gradients, shadows or colors of your own, and no prefers-color-scheme: the theme may differ from the system's. If a drawing library needs plain color values, read them with getComputedStyle when drawing.
 
